@@ -225,9 +225,45 @@ def _divide_cents(amount_cents: int, rate: Decimal) -> int:
     return max(result, 1) if amount_cents > 0 else result
 
 
-def _computed_rate(value: Decimal) -> str:
-    """A rate we calculated (1/3.95, a cross-rate) — kept to 8 significant digits: '0.25316456'."""
-    return format_rate(Context(prec=8, rounding=ROUND_HALF_UP).plus(value))
+COMPUTED_DIGITS = 8     # a rate we calculated is kept to 8 significant digits
+ENTERED_DIGITS  = 6     # real rates (typed in, from a bank or the internet) have at most 6
+# Two rates rounded to 8 digits are off by up to 0.5e-7 each, their quotient by 1e-7.
+# Six-digit rates are at least 10e-7 apart, so only one of them can be this close.
+_ROUNDING_ERROR = Decimal("1.5e-7")
+
+
+def _round_digits(value: Decimal, digits: int) -> Decimal:
+    return Context(prec=digits, rounding=ROUND_HALF_UP).plus(value)
+
+
+def _was_computed(rate: Decimal) -> bool:
+    return len(rate.normalize().as_tuple().digits) > ENTERED_DIGITS
+
+
+def _cross_rate(rate: Decimal, switch: Decimal) -> str:
+    """
+    A rate in the old main currency → in the new one: rate / switch, 8 digits.
+      3.7215 / 4.0533 → '0.91814077'
+
+    Switching back divides two rounded rates and gives 3.7214999 instead of
+    3.7215. So if one of them was computed by us, and a normal short rate is
+    within the rounding error of the result, that short rate is the original:
+      0.91814077 / 0.24671255 → '3.7215'
+    """
+    exact = rate / switch
+    if _was_computed(rate) or _was_computed(switch):
+        entered = _round_digits(exact, ENTERED_DIGITS)
+        if abs(entered - exact) <= exact * _ROUNDING_ERROR:
+            return format_rate(entered)
+
+    # 1 / 4.62088 = 0.21640900 would be stored as 0.216409 and look like an entered
+    # rate. A short rate must always be exact, so keep one more digit: 0.216408996
+    digits = COMPUTED_DIGITS
+    rounded = _round_digits(exact, digits)
+    while rounded != exact and not _was_computed(rounded):
+        digits += 1
+        rounded = _round_digits(exact, digits)
+    return format_rate(rounded)
 
 
 def _backup_before_change() -> None:
@@ -247,6 +283,7 @@ def change_main_currency(user: User, new_currency: str, mode: str, rate=None) ->
     MODE_CONVERT — moving to another currency. `rate` is 1 NEW = rate OLD,
       e.g. 1 EUR = 3.95 ILS. In one database transaction (all or nothing):
         - a purchase made in the new currency gets back its exact original amount
+        - a purchase in a third currency is converted from its original amount
         - every other amount — transactions, budgets, goals — is divided by rate
         - purchases in the old main currency remember it: 70 ₪ becomes
           17.72 € with currency="ILS" and original 70.00, so switching back is exact
@@ -288,12 +325,15 @@ def change_main_currency(user: User, new_currency: str, mode: str, rate=None) ->
                 # was in the old main currency — keep it as a purchase in that currency
                 tx.currency = old_code
                 tx.original_amount_cents = tx.amount_cents
-                tx.exchange_rate = _computed_rate(Decimal(1) / switch)
+                tx.exchange_rate = _cross_rate(Decimal(1), switch)
                 tx.amount_cents = _divide_cents(tx.amount_cents, switch)
             else:
-                # a third currency — its rate becomes a cross-rate
-                tx.exchange_rate = _computed_rate(Decimal(tx.exchange_rate) / switch)
-                tx.amount_cents = _divide_cents(tx.amount_cents, switch)
+                # a third currency — its rate becomes a cross-rate. Converted from what was
+                # actually paid, not from amount_cents: that one is already rounded, and
+                # the error would grow with every switch (37.00 → 9.37 € → 37.01)
+                tx.exchange_rate = _cross_rate(Decimal(tx.exchange_rate), switch)
+                converted = convert_cents(tx.original_amount_cents, Decimal(tx.exchange_rate))
+                tx.amount_cents = max(converted, 1)      # a purchase never becomes 0
             tx.save()
             counts["transactions"] += 1
 
@@ -312,11 +352,11 @@ def change_main_currency(user: User, new_currency: str, mode: str, rate=None) ->
             if row.currency == new_code:
                 row.delete_instance()
             else:
-                row.rate = _computed_rate(Decimal(row.rate) / switch)
+                row.rate = _cross_rate(Decimal(row.rate), switch)
                 row.updated_at = datetime.now()
                 row.save()
         ExchangeRate.create(user=user, currency=old_code,
-                            rate=_computed_rate(Decimal(1) / switch))
+                            rate=_cross_rate(Decimal(1), switch))
 
         user.currency = new_code
         user.save()

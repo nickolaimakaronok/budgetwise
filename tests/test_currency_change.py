@@ -116,6 +116,58 @@ def test_round_trip_gives_shekels_back_exactly(user):
     assert (euro.currency, euro.original_amount_cents, euro.amount_cents) == ("EUR", 2000, 7900)
 
 
+def _to_euro_and_back(user):
+    change_main_currency(user, "EUR", MODE_CONVERT, rate="3.95")
+    change_main_currency(user, "ILS", MODE_CONVERT, rate=get_rate(user, "ILS"))
+
+
+def test_round_trip_keeps_a_third_currency_purchase(user):
+    """10 $ = 37.00 ₪ came back as 37.01 ₪: it was converted from the rounded 9.37 €."""
+    _to_euro_and_back(user)
+    tx = _tx("dollars")
+    assert tx.amount_cents == 3700
+    assert (tx.currency, tx.original_amount_cents, tx.exchange_rate) == ("USD", 1000, "3.7")
+
+
+@pytest.mark.parametrize("dollar_cents", [
+    1, 2, 99, 1999, 12345, 99999, 1234567, 12345678, 100000000,      # 0.01 $ … 1 000 000 $
+])
+def test_round_trip_of_any_dollar_amount(user, dollar_cents):
+    before = add_transaction_in_currency(user, "expense", dollar_cents, "USD", note="any").amount_cents
+    _to_euro_and_back(user)
+    assert _tx("any").amount_cents == before
+
+
+@pytest.mark.parametrize("usd_rate, eur_rate", [
+    ("3.7215", "4.0533"),         # came back as 3.7214999
+    ("3.70", "4"),                # nothing to round: 1/4 = 0.25
+    ("0.0123456", "3.95"),        # a cheap currency, six digits
+    ("92.5071", "101.338"),
+    ("3.70", "4.62088"),          # 1 / 4.62088 = 0.21640900 — looks like a short, entered rate
+])
+def test_round_trip_gives_exact_rates_back(user, usd_rate, eur_rate):
+    """Computed rates are rounded to 8 digits — the rate the user entered must still come back."""
+    set_rate(user, "USD", usd_rate)
+    before = add_transaction_in_currency(user, "expense", 100000000, "USD", note="million").amount_cents
+    for _ in range(3):                                        # errors must not add up either
+        change_main_currency(user, "EUR", MODE_CONVERT, rate=eur_rate)
+        change_main_currency(user, "ILS", MODE_CONVERT, rate=get_rate(user, "ILS"))
+        assert get_rate(user, "USD") == Decimal(usd_rate)
+        assert get_rate(user, "EUR") == Decimal(eur_rate)
+        assert _tx("million").amount_cents == before
+        assert Decimal(_tx("million").exchange_rate) == Decimal(usd_rate)
+
+
+def test_tiny_third_currency_purchase_never_becomes_zero(user):
+    """0.15 ₽ = 0.01 ₪ = 0.0015 € — rounds to zero, but a purchase must stay at least one cent."""
+    set_rate(user, "RUB", "0.04")
+    add_transaction_in_currency(user, "expense", 15, "RUB", note="tiny")
+    change_main_currency(user, "EUR", MODE_CONVERT, rate="3.95")
+    assert _tx("tiny").amount_cents == 1
+    change_main_currency(user, "ILS", MODE_CONVERT, rate=get_rate(user, "ILS"))
+    assert _tx("tiny").amount_cents == 1
+
+
 # ── Safety ────────────────────────────────────────────────────────────────────
 
 def test_wrong_input_is_rejected(user):
