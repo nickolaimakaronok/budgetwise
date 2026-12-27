@@ -102,3 +102,28 @@ def test_parse_amount_formats():
     assert parse_amount("1,234.50") == (123450, "income")        # American
     assert parse_amount("(45.50)") == (4550, "expense")          # accounting style
     assert parse_amount("\u221245.50 ₪") == (4550, "expense")     # typographic minus + symbol
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("-1.500",       (150000, "expense")),       # was imported as 1.50
+    ("1,500",        (150000, "income")),
+    ("1.500.000",    (150000000, "income")),
+    ("(1,500.50)",   (150050, "expense")),
+    ("CHF 1.500,50", (150050, "income")),
+    ("-45.5000",     (4550, "expense")),
+])
+def test_parse_amount_thousands(text, expected):
+    """The same rule as for typed amounts (parse_money)."""
+    assert parse_amount(text) == expected
+
+
+def test_parse_amount_unclear_is_an_error():
+    with pytest.raises(ValueError, match="1500,000"):
+        parse_amount("1500,000")
+
+
+def test_exchange_rate_keeps_three_decimals():
+    """The thousands rule is for amounts only: 3.950 is a normal rate."""
+    from decimal import Decimal
+    from services.currency_service import parse_rate
+    assert parse_rate("3.950") == parse_rate("3,950") == Decimal("3.95")
