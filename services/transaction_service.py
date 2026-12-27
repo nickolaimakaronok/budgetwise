@@ -15,6 +15,11 @@ from peewee import JOIN, fn
 from models.models import Transaction, Category, User
 from db.database import db
 
+# Default for update_transaction(category=...): "not passed, leave it as it is".
+# None can't mean that — for a category None is a real value: "no category".
+_UNCHANGED = object()
+
+
 def _first_of_month(d: date_type) -> date_type:
     """date(2026, 11, 23) → date(2026, 11, 1)"""
     return date(d.year, d.month, 1)
@@ -169,7 +174,7 @@ def get_recent_transactions(user: User, limit: int = 5) -> list[Transaction]:
 def update_transaction(
     tx: Transaction,
     amount_cents: Optional[int] = None,
-    category: Optional[Category] = None,
+    category: Optional[Category] = _UNCHANGED,
     tx_date: Optional[date_type] = None,
     note: Optional[str] = None,
     type: Optional[str] = None,
@@ -177,6 +182,7 @@ def update_transaction(
 ) -> Transaction:
     """
     Updates an existing transaction. Only updates fields that are passed in.
+    category=None removes the category; leave it out to keep the current one.
     currency_fields — {"currency", "original_amount_cents", "exchange_rate"},
     filled by currency_service.update_transaction_in_currency; saved in the
     same single UPDATE as the rest, so they can never get out of step.
@@ -190,7 +196,7 @@ def update_transaction(
             raise ValueError("Amount must be greater than zero")
         tx.amount_cents = amount_cents
         fields.append(Transaction.amount_cents)
-    if category is not None:
+    if category is not _UNCHANGED:
         tx.category = category
         fields.append(Transaction.category)
     if tx_date is not None:

@@ -423,6 +423,30 @@ def _edit_and_delete(app, rec, user):
     pump(app)
     assert (tx("Vilnius dinner").amount_cents, tx("Vilnius dinner").currency) == (12000, None)
 
+    # ── no category (typical after a CSV import): editing the note doesn't pick one ──
+    from services.transaction_service import add_transaction, delete_transaction
+    add_transaction(user, "income", 1000000, note="Transfer")
+    page = app.current_frame
+    page._open_edit_dialog(tx("Transfer"))
+    e = window(app, EditTransactionDialog)
+    assert e.cat_var.get() == t("uncategorized")
+    type_in(e.note_entry, "November transfer")
+    click(e, t("save_changes"))
+    pump(app)
+    assert tx("November transfer").category is None
+
+    # ── ...a category can be set, and removed again ──
+    for pick_category in (True, False):
+        page = app.current_frame
+        page._open_edit_dialog(tx("November transfer"))
+        e = window(app, EditTransactionDialog)
+        key = next(k for k, c in e.cat_map.items() if (c is not None) == pick_category)
+        e.cat_var.set(key)
+        click(e, t("save_changes"))
+        pump(app)
+        assert (tx("November transfer").category is not None) == pick_category
+    delete_transaction(tx("November transfer"))
+
     # ── wrong amount in Edit ──
     page = app.current_frame
     page._open_edit_dialog(tx("Bus"))
