@@ -70,6 +70,10 @@ class Transaction(BaseModel):
     recurring_parent = ForeignKeyField("self", backref="recurring_copies", null=True,
                                        on_delete="SET NULL")
     recurring_last_month = DateField(null=True)
+    # recurring_day (template only) = the day the series repeats on, 31 = the last
+    # day of the month. Set when a copy takes over from a deleted template: the
+    # copy's own date may be shortened (30 Jan → 28 Feb). NULL = take it from date.
+    recurring_day = IntegerField(null=True)
 
     # ── Other currencies ──────────────────────────────────────────────────
     # amount_cents is ALWAYS in the main currency, so totals, budgets and

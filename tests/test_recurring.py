@@ -156,3 +156,59 @@ def test_editing_stale_template_keeps_bookkeeping(user, rent):
     update_transaction(stale, amount_cents=600000)
     assert create_recurring_for_month(user, 2026, 3) == 0
     assert Transaction.get_by_id(stale.id).amount_cents == 600000
+
+
+# ── The day of the series outlives its template (transactions.recurring_day) ──
+
+def _series_after_deleting_the_template(user, cat, start, until):
+    """Template → copies up to `until` → template deleted. Returns the new template."""
+    tpl = _template(user, cat, start)
+    create_recurring_for_month(user, *until)
+    delete_transaction(tpl)
+    [heir] = get_recurring_transactions(user)
+    return heir
+
+
+@pytest.mark.parametrize("day", [28, 29, 30])
+def test_day_survives_deleting_the_template_in_february(user, rent, day):
+    """The February copy is on the last day of its month — the series is not."""
+    _series_after_deleting_the_template(user, rent, date(2026, 1, day), (2026, 2))
+    create_recurring_for_month(user, 2026, 5)
+    assert _dates() == [date(2026, 2, 28), date(2026, 3, day), date(2026, 4, day), date(2026, 5, day)]
+
+
+def test_last_day_series_survives_deleting_the_template(user, rent):
+    _series_after_deleting_the_template(user, rent, date(2026, 1, 31), (2026, 2))
+    create_recurring_for_month(user, 2026, 4)
+    assert _dates() == [date(2026, 2, 28), date(2026, 3, 31), date(2026, 4, 30)]
+
+
+def test_day_survives_deleting_two_templates_in_a_row(user, rent):
+    heir = _series_after_deleting_the_template(user, rent, date(2026, 1, 29), (2026, 2))
+    create_recurring_for_month(user, 2026, 4)
+    delete_transaction(heir)
+    create_recurring_for_month(user, 2027, 3)
+    assert _dates()[-3:] == [date(2027, 1, 29), date(2027, 2, 28), date(2027, 3, 29)]
+
+
+def test_editing_the_date_of_the_new_template_moves_the_series(user, rent):
+    heir = _series_after_deleting_the_template(user, rent, date(2026, 1, 30), (2026, 2))
+    update_transaction(heir, tx_date=date(2026, 2, 12))
+    create_recurring_for_month(user, 2026, 3)
+    assert _dates()[-1] == date(2026, 3, 12)
+
+
+def test_editing_something_else_keeps_the_day(user, rent):
+    """The Edit window always passes the date, changed or not."""
+    heir = _series_after_deleting_the_template(user, rent, date(2026, 1, 30), (2026, 2))
+    update_transaction(heir, amount_cents=600000, tx_date=heir.date)
+    create_recurring_for_month(user, 2026, 3)
+    assert _dates()[-1] == date(2026, 3, 30)
+
+
+def test_stopping_and_restarting_keeps_the_day(user, rent):
+    heir = _series_after_deleting_the_template(user, rent, date(2026, 1, 30), (2026, 2))
+    set_recurring(heir, False)
+    set_recurring(heir, True, today=date(2026, 5, 5))
+    create_recurring_for_month(user, 2026, 5)
+    assert _dates()[-1] == date(2026, 5, 30)

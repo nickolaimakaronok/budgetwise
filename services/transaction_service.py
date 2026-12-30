@@ -202,6 +202,11 @@ def update_transaction(
         tx.category = category
         fields.append(Transaction.category)
     if tx_date is not None:
+        if tx_date != tx.date:
+            # a new date moves the series too. Only if it really changed:
+            # the Edit window passes the date every time
+            tx.recurring_day = None
+            fields.append(Transaction.recurring_day)
         tx.date = tx_date
         fields.append(Transaction.date)
     if note is not None:
@@ -232,6 +237,7 @@ def delete_transaction(tx: Transaction) -> None:
     Permanently deletes a transaction.
     Deleting the TEMPLATE of a recurring series doesn't end the series:
     its newest copy becomes the new template and the other copies move to it.
+    The series keeps its day: 30 Jan → 28 Feb (new template) → 30 Mar.
     (To stop a series, use set_recurring(tx, False) instead.)
     """
     with db:
@@ -251,7 +257,8 @@ def delete_transaction(tx: Transaction) -> None:
                     _first_of_month(heir.date),
                 )
                 (Transaction
-                 .update(is_recurring=True, recurring_parent=None, recurring_last_month=last)
+                 .update(is_recurring=True, recurring_parent=None, recurring_last_month=last,
+                         recurring_day=fresh.recurring_day or _series_day(fresh.date))
                  .where(Transaction.id == heir.id)
                  .execute())
                 (Transaction
@@ -300,36 +307,18 @@ def get_totals(
     }
 
 
-def get_safe_date(original_date, year: int, month: int):
+def _series_day(d: date_type) -> int:
+    """The day a series started on this date repeats on; 31 = the last day of the month."""
+    last_day = calendar.monthrange(d.year, d.month)[1]
+    return 31 if d.day == last_day else d.day
+
+
+def _date_in_month(day: int, year: int, month: int) -> date_type:
     """
-    Calculates the correct date for a recurring transaction.
-
-    Handles all edge cases:
-      - Jan 31 → Feb 28 (or Feb 29 in leap year)
-      - Jan 31 → Apr 30 (April has 30 days)
-      - Jan 15 → Feb 15 (normal case)
-
-    Rules:
-      1. If original was last day of its month → use last day of target month
-      2. If original day > target month days  → use last day of target month
-      3. Otherwise → use same day number
+    That day of the month, or its last day if the month is shorter:
+      15 → 15 Feb,  30 → 28 Feb and 30 Mar,  31 → 28 Feb (29 in a leap year) and 30 Apr
     """
-
-    original_last_day = calendar.monthrange(
-        original_date.year, original_date.month
-    )[1]
-    target_last_day = calendar.monthrange(year, month)[1]
-
-    # Rule 1: was last day → always use last day of target
-    if original_date.day == original_last_day:
-        return date(year, month, target_last_day)
-
-    # Rule 2: day doesn't exist in target month → use last day
-    if original_date.day > target_last_day:
-        return date(year, month, target_last_day)
-
-    # Rule 3: normal case — same day number
-    return date(year, month, original_date.day)
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
 
 
 def get_recurring_transactions(user) -> list:
@@ -350,7 +339,8 @@ def create_recurring_for_month(user, year: int, month: int) -> int:
       - nothing is duplicated, however often this runs;
       - a copy the user deleted is NOT re-created;
       - months the app wasn't opened in are caught up.
-    Dates always come from the TEMPLATE's date, so the day doesn't drift.
+    The day always comes from the TEMPLATE (recurring_day, or its date), so it
+    doesn't drift.
     """
     # imported here, not at the top: currency_service itself imports this module
     from services.currency_service import recurring_copy_money
@@ -367,9 +357,10 @@ def create_recurring_for_month(user, year: int, month: int) -> int:
 
             # amount (+ currency fields): a 10 € subscription is converted with today's rate
             money = recurring_copy_money(user, tpl)
+            day = tpl.recurring_day or _series_day(tpl.date)
 
             while month_start <= target:
-                copy_date = get_safe_date(tpl.date, month_start.year, month_start.month)
+                copy_date = _date_in_month(day, month_start.year, month_start.month)
                 Transaction.create(
                     user             = user,
                     type             = tpl.type,
