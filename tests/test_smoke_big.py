@@ -499,6 +499,14 @@ def _export_and_import(app, rec, user):
     click(page, t("export_pdf"))
     assert os.path.getsize(rec.save_path) > 1000
 
+    # ── a PDF that can't be written: an error, not "saved" ──
+    infos = len(rec.infos)
+    rec.save_path = str(rec.tmp / "no_such_folder" / "report.pdf")
+    click(page, t("export_pdf"))
+    rec.expected_errors += 1
+    assert len(rec.errors) == rec.expected_errors and "no_such_folder" in rec.errors[-1]
+    assert len(rec.infos) == infos
+
     # ── import our own export back (Amount is column 3, Note column 4) ──
     rec.open_path = str(rec.tmp / "export.csv")
     click(page, t("import_csv"))
@@ -548,8 +556,10 @@ def _budget(app, rec):
     click(page, t("set_limit"))
     d = window(app, SetLimitDialog)
     d.cat_var.set(next(k for k, c in d.cat_map.items() if c.id == cafe.id))
-    type_in(d.limit_entry, "abc")
-    expect_error(rec, t("invalid_limit"), lambda: click(d, t("save_limit")))
+    for limit in ("abc", "0"):
+        type_in(d.limit_entry, limit)
+        expect_error(rec, t("invalid_limit"), lambda: click(d, t("save_limit")))
+    assert Budget.select().count() == 0
     type_in(d.limit_entry, "40")
     click(d, t("save_limit"))
     pump(app)

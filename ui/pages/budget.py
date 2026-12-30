@@ -257,6 +257,10 @@ class SetLimitDialog(ctk.CTkToplevel):
             return
 
         category = self.cat_map.get(self.cat_var.get())
-        set_budget(self.user, category, limit_cents, self.year, self.month)
+        try:
+            set_budget(self.user, category, limit_cents, self.year, self.month)
+        except ValueError:  # 0 or a negative limit
+            messagebox.showerror(t("error"), t("invalid_limit"))
+            return
         self.on_save()
         self.destroy()

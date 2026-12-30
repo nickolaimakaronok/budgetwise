@@ -504,7 +504,12 @@ class TransactionsPage(ctk.CTkFrame):
         if not filepath:
             return
 
-        generate_monthly_report(self.user, today.year, today.month, filepath)
+        try:
+            generate_monthly_report(self.user, today.year, today.month, filepath)
+        except OSError as e:  # e.g. the file is open in another program, or no write access
+            messagebox.showerror(t("error"), str(e))
+            return
+
         messagebox.showinfo(t("export_complete"), f"Report saved to:\n{filepath}")
 
     def _open_import_dialog(self):
