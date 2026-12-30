@@ -740,12 +740,15 @@ class EditTransactionDialog(ctk.CTkToplevel):
         categories = list(Category.select().where(
             (Category.user == self.user) | (Category.user.is_null())
         ).order_by(Category.name))
-        self.cat_map = {f"{c.icon} {c.name}": c for c in categories}
+        # "No category" comes first and is preselected when the transaction has none
+        # (e.g. after a CSV import) — saving must not assign a category nobody picked
+        self.cat_map = {t("uncategorized"): None}
+        self.cat_map.update({f"{c.icon} {c.name}": c for c in categories})
 
-        current_cat_key = list(self.cat_map.keys())[0]
+        current_cat_key = t("uncategorized")
         if self.tx.category:
             for key, cat in self.cat_map.items():
-                if cat.id == self.tx.category_id:
+                if cat is not None and cat.id == self.tx.category_id:
                     current_cat_key = key
                     break
 

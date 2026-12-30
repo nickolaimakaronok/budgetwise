@@ -92,6 +92,19 @@ class TestTransactionService:
         assert updated.amount_cents == 25000
         assert updated.note == "Updated"
 
+    def test_update_without_category_keeps_it(self, user, groceries):
+        from services.transaction_service import add_transaction, update_transaction
+        tx = add_transaction(user, "expense", 10000, category=groceries)
+        update_transaction(tx, note="Updated")
+        assert Transaction.get_by_id(tx.id).category == groceries
+
+    def test_update_category_none_removes_it(self, user, groceries):
+        """None means "no category", not "leave it as it is"."""
+        from services.transaction_service import add_transaction, update_transaction
+        tx = add_transaction(user, "expense", 10000, category=groceries)
+        update_transaction(tx, category=None)
+        assert Transaction.get_by_id(tx.id).category is None
+
     def test_delete_transaction(self, user, groceries):
         from services.transaction_service import add_transaction, delete_transaction, get_transactions
         tx = add_transaction(user, "expense", 10000, category=groceries)
