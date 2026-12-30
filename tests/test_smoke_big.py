@@ -278,6 +278,9 @@ def _add_transactions(app, rec, user):
     coffee = tx("Coffee")
     assert (coffee.type, coffee.amount_cents, coffee.currency) == ("expense", 4550, None)
     assert sorted(tg.name for tg in get_transaction_tags(coffee)) == ["food", "test"]
+    # the new tags are in the filter menu at once, without leaving the page
+    [tag_menu] = [m for m in find(page, ctk.CTkOptionMenu) if t("all_tags") in m.cget("values")]
+    assert tag_menu.cget("values") == [t("all_tags"), "#food", "#test"]
 
     # ── income ──
     click(page, t("add_transaction"))

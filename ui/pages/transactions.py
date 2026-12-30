@@ -188,14 +188,15 @@ class TransactionsPage(ctk.CTkFrame):
             self.tag_options[f"#{tg.name}"] = tg
 
         self.tag_var = ctk.StringVar(value=t("all_tags"))
-        ctk.CTkOptionMenu(
+        self.tag_menu = ctk.CTkOptionMenu(
             filters,
             values=list(self.tag_options.keys()),
             variable=self.tag_var,
             width=140, height=32, corner_radius=6,
             font=ctk.CTkFont(size=12),
             command=self._on_tag_filter,
-        ).grid(row=1, column=2, padx=(0, 12), pady=(8, 12))
+        )
+        self.tag_menu.grid(row=1, column=2, padx=(0, 12), pady=(8, 12))
 
         ctk.CTkLabel(
             filters, text=t("date_from"),
@@ -521,8 +522,8 @@ class TransactionsPage(ctk.CTkFrame):
         self.tag_options = {t("all_tags"): None}
         for tg in user_tags:
             self.tag_options[f"#{tg.name}"] = tg
-        # Note: CTkOptionMenu doesn't support updating values easily,
-        # so we just reload. Full page rebuild would be heavier.
+        # The menu keeps its own copy of the list, so it must be given the new one
+        self.tag_menu.configure(values=list(self.tag_options.keys()))
         self._load_rows()
 
     def _delete(self, tx):
