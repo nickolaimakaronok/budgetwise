@@ -63,7 +63,7 @@ def move_old_data_folder():
 
 
 def backup_db():
-    """Backs up the DB before migrations: includes WAL data, keeps the last 10 auto backups."""
+    """Backs up the DB before migrations: includes WAL data, removes old auto backups."""
     from db.database import DB_PATH
     create_auto_backup(DB_PATH)
 
