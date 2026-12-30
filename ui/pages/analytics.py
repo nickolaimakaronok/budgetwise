@@ -17,6 +17,7 @@ from matplotlib.figure import Figure
 from services.analytics_service import (
     get_spending_by_category, get_daily_totals, get_month_summary, get_years_with_data
 )
+from utils.draw_text import drawable
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
 
@@ -49,6 +50,48 @@ def _chart_spine():
 
 def _category_name(category) -> str:
     return category.name if category else t("uncategorized")
+
+
+def _pie_figure(categories) -> Figure:
+    """
+    The pie chart with its legend. The "constrained" layout first reserves room
+    for the legend at the right edge, then fits the pie into the rest — again
+    on every resize.
+    """
+    bg     = _chart_bg()
+    labels = [drawable(_category_name(c["category"]), lambda s: len(s) <= 26) for c in categories]
+    sizes  = [c["spent_cents"] for c in categories]
+    colors = [c["color"] for c in categories]
+
+    fig = Figure(figsize=(7, 3.6), facecolor=bg, layout="constrained")
+    ax = fig.subplots()
+    ax.set_facecolor(bg)
+    wedges, texts, autotexts = ax.pie(
+        sizes, labels=None, colors=colors,
+        autopct="%1.0f%%", startangle=90,
+        pctdistance=0.75,
+        wedgeprops={"width": 0.6, "edgecolor": bg, "linewidth": 2},
+    )
+    for at in autotexts:
+        at.set_fontsize(9)
+        at.set_color("white")
+        at.set_fontweight("bold")
+
+    fig.legend(
+        wedges, labels,
+        loc="outside right center",
+        fontsize=9, frameon=False,
+        labelcolor=_chart_text(),
+    )
+    return fig
+
+
+def _show_chart(card, fig: Figure) -> None:
+    """Puts a chart into its card. weight=1 lets it shrink and grow with the window."""
+    card.grid_columnconfigure(0, weight=1)
+    canvas = FigureCanvasTkAgg(fig, master=card)
+    canvas.draw()
+    canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
 
 
 class AnalyticsPage(ctk.CTkFrame):
@@ -182,36 +225,7 @@ class AnalyticsPage(ctk.CTkFrame):
             ).grid(row=1, column=0, padx=24, pady=(0, 24))
             return
 
-        bg     = _chart_bg()
-        labels = [_category_name(c['category']) for c in categories]
-        sizes  = [c["spent_cents"] for c in categories]
-        colors = [c["color"] for c in categories]
-
-        fig = Figure(figsize=(7, 3.6), facecolor=bg)
-        ax = fig.subplots()
-        ax.set_facecolor(bg)
-        wedges, texts, autotexts = ax.pie(
-            sizes, labels=None, colors=colors,
-            autopct="%1.0f%%", startangle=90,
-            pctdistance=0.75,
-            wedgeprops={"width": 0.6, "edgecolor": bg, "linewidth": 2},
-        )
-        for at in autotexts:
-            at.set_fontsize(9)
-            at.set_color("white")
-            at.set_fontweight("bold")
-
-        ax.legend(
-            wedges, labels,
-            loc="center left", bbox_to_anchor=(1.05, 0.5),
-            fontsize=9, frameon=False,
-            labelcolor=_chart_text(),
-        )
-        fig.tight_layout()
-
-        canvas = FigureCanvasTkAgg(fig, master=card)
-        canvas.draw()
-        canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
+        _show_chart(card, _pie_figure(categories))
 
     def _build_bar_chart(self, daily):
         card = ctk.CTkFrame(self.scroll, fg_color=BG_CARD, corner_radius=12)
@@ -229,7 +243,7 @@ class AnalyticsPage(ctk.CTkFrame):
         text_c  = _chart_text()
         empty_c = "#2D2D44" if _is_dark() else "#F1F5F9"
 
-        fig = Figure(figsize=(7, 2.8), facecolor=bg)
+        fig = Figure(figsize=(7, 2.8), facecolor=bg, layout="tight")
         ax = fig.subplots()
         ax.set_facecolor(bg)
 
@@ -246,11 +260,7 @@ class AnalyticsPage(ctk.CTkFrame):
         ax.spines["bottom"].set_color(grid_c)
         ax.yaxis.grid(True, color=grid_c, zorder=1)
         ax.set_axisbelow(True)
-        fig.tight_layout()
-
-        canvas = FigureCanvasTkAgg(fig, master=card)
-        canvas.draw()
-        canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
+        _show_chart(card, fig)
 
     def _build_category_table(self, categories):
         if not categories:
@@ -326,7 +336,7 @@ class AnalyticsPage(ctk.CTkFrame):
             font=ctk.CTkFont(size=15, weight="bold"), text_color=TEXT_PRIMARY,
         ).grid(row=0, column=0, padx=24, pady=(20, 12), sticky="w")
 
-        fig = Figure(figsize=(7, 3.5), facecolor=bg)
+        fig = Figure(figsize=(7, 3.5), facecolor=bg, layout="tight")
         ax = fig.subplots()
         ax.set_facecolor(bg)
 
@@ -350,11 +360,7 @@ class AnalyticsPage(ctk.CTkFrame):
         ax.spines["bottom"].set_color(spine_c)
         ax.yaxis.grid(True, color=grid_c, linewidth=1)
         ax.legend(loc="upper right", fontsize=10, framealpha=0, labelcolor=text_c)
-        fig.tight_layout(pad=1.5)
-
-        canvas = FigureCanvasTkAgg(fig, master=card)
-        canvas.draw()
-        canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
+        _show_chart(card, fig)
 
     # ── v1.8.0 — Year statistics cards ────────────────────────────────────────
 
