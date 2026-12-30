@@ -10,6 +10,7 @@ positive/negative amount conventions.
 import csv
 import io
 import logging
+import re
 from datetime import datetime, date
 from typing import Optional
 
@@ -44,10 +45,28 @@ SIGN_MODES       = (SIGN_SIGNED, SIGN_ALL_EXPENSE, SIGN_ALL_INCOME)
 ENCODING_LABELS = {
     "utf-8-sig": "UTF-8",
     "utf-16":    "UTF-16",
+    "cp1252":    "Windows-1252 (Western)",
     "cp1255":    "Windows-1255 (עברית)",
     "cp1251":    "Windows-1251 (кириллица)",
     "latin-1":   "Latin-1",
 }
+
+
+def _looks_western(raw: bytes) -> bool:
+    """
+    German ä, French é or Spanish ñ (cp1252) use the same bytes as Hebrew and
+    Cyrillic letters. Telling them apart: they stand inside words with plain
+    Latin letters ("Bäcker"), while a Hebrew or Russian word has none.
+    The majority decides, so "à" or a glued "IKEAХимки" doesn't matter.
+    """
+    inside_latin = alone = 0
+    for word in re.findall(rb"[A-Za-z\xc0-\xff]+", raw):
+        special = sum(byte >= 0xC0 for byte in word)
+        if special < len(word):
+            inside_latin += special
+        else:
+            alone += special
+    return inside_latin > alone
 
 
 def _looks_hebrew(raw: bytes) -> bool:
@@ -74,8 +93,9 @@ def detect_encoding(raw: bytes) -> str:
     Picks the text encoding of a CSV file from its raw bytes:
       1. UTF-16 (Excel "Unicode text") — recognised by its BOM
       2. UTF-8, with or without BOM — what modern exports use
-      3. Windows-1255 (Hebrew) vs Windows-1251 (Cyrillic) — see _looks_hebrew
-      4. Latin-1 — decodes anything, last resort
+      3. Windows-1252 (German, French, Spanish …) — see _looks_western
+      4. Windows-1255 (Hebrew) vs Windows-1251 (Cyrillic) — see _looks_hebrew
+      5. Latin-1 — decodes anything, last resort
     """
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return "utf-16"
@@ -84,6 +104,12 @@ def detect_encoding(raw: bytes) -> str:
         return "utf-8-sig"
     except UnicodeDecodeError:
         pass
+    if _looks_western(raw):
+        try:
+            raw.decode("cp1252")
+            return "cp1252"
+        except UnicodeDecodeError:         # a few bytes are not used in cp1252
+            return "latin-1"
     if _looks_hebrew(raw):
         return "cp1255"
     try:
