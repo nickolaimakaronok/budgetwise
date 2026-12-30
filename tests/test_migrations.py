@@ -106,3 +106,9 @@ def test_upgrade_adds_the_series_day(old_db):
     assert Transaction.select().order_by(Transaction.date.desc()).first().date.isoformat() == "2026-08-30"
     con = sqlite3.connect(old_db)
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_upgrade_adds_the_theme(old_db):
+    """Nothing changes for an existing user: the app keeps following the system."""
+    migrations.run()
+    assert User.get().theme == "System"

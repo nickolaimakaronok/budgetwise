@@ -28,6 +28,7 @@ class User(BaseModel):
     currency      = TextField(default="USD")    # "USD" | "EUR" | "RUB" | "ILS"
     month_start   = IntegerField(default=1)     # Budget month start day (1–28)
     language = TextField(default="en")
+    theme         = TextField(default="System")  # "Light" | "Dark" | "System"
     created_at    = DateTimeField(default=datetime.now)
 
     class Meta:

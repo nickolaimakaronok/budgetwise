@@ -172,7 +172,10 @@ def test_smoke_big(rec):
     from ui.app import App
 
     user = _onboarding()
+    user.theme = "Dark"                                  # as if picked before the last exit
+    user.save()
     app = App(user)
+    assert ctk.get_appearance_mode() == "Dark"
     app.geometry("1200x800+0+0")
 
     def on_tk_error(exc_type, exc, tb):
@@ -820,10 +823,16 @@ def _settings(app, rec, user):
 
     # ── theme and language ──
     page = app.current_frame
-    page._change_theme(t("dark"))
-    pump(app)
-    page._change_theme(t("light"))
-    pump(app)
+    assert page.theme_var.get() == t("dark")             # the saved one, in the user's language
+    for name, saved in (("system", "System"), ("light", "Light")):
+        page._change_theme(t(name))
+        pump(app)
+        assert User.get_by_id(user.id).theme == saved
+        app.show_page("settings")
+        pump(app)
+        page = app.current_frame
+        assert page.theme_var.get() == t(name)
+    assert ctk.get_appearance_mode() == "Light"
     for language, code in (("Deutsch", "de"), ("English", "en")):
         app.current_frame._change_language(language)
         pump(app)

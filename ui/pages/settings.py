@@ -14,6 +14,7 @@ from utils.currencies import CURRENCY_CODES, currency_symbol
 from services.currency_service import (
     delete_rate, get_rates, normalize_currency_code, parse_rate, set_rate,
 )
+from services.user_service import set_theme
 from utils.platform_utils import open_path, is_mac
 from utils.i18n import t, set_language, get_language
 
@@ -246,7 +247,7 @@ class SettingsPage(ctk.CTkFrame):
         card = self._card(parent, row, t("appearance"))
 
         self._label(card, t("theme"), 1)
-        self.theme_var = ctk.StringVar(value=ctk.get_appearance_mode())
+        self.theme_var = ctk.StringVar(value=t(self.user.theme.lower()))
         ctk.CTkSegmentedButton(
             card,
             values=[t("light"), t("dark"), t("system")],
@@ -272,7 +273,9 @@ class SettingsPage(ctk.CTkFrame):
             t("dark"):   "Dark",
             t("system"): "System",
         }
-        ctk.set_appearance_mode(theme_map.get(value, value))
+        theme = theme_map[value]
+        set_theme(self.user, theme)
+        ctk.set_appearance_mode(theme)
 
     def _change_language(self, value):
         from utils.category_translations import update_system_category_translations
