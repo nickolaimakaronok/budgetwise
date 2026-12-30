@@ -20,10 +20,11 @@ from services.currency_service import (
     add_transaction_in_currency, get_rates, parse_rate, update_transaction_in_currency,
 )
 from ui.components.amount_currency_field import AmountCurrencyField
+from ui.components.export_pdf_dialog import ExportPdfDialog
 from models.models import Category
 from utils.currencies import currency_symbol
 from utils.formatters import format_money, format_money_short, format_date, set_currency, parse_money, parse_date
-from utils.i18n import t, months_list
+from utils.i18n import t
 
 # ── Theme colors — (light, dark) tuples ──────────────────────────────────────
 BG_PAGE        = ("#F8FAFC", "#1A1A2E")
@@ -490,27 +491,7 @@ class TransactionsPage(ctk.CTkFrame):
         )
 
     def _export_pdf(self):
-        from services.pdf_service import generate_monthly_report
-        today        = date.today()
-        month_name   = months_list()[today.month - 1]
-        default_name = f"BudgetWise_{month_name}_{today.year}.pdf"
-
-        filepath = filedialog.asksaveasfilename(
-            defaultextension=".pdf",
-            filetypes=[("PDF files", "*.pdf")],
-            initialfile=default_name,
-            title="Export PDF Report",
-        )
-        if not filepath:
-            return
-
-        try:
-            generate_monthly_report(self.user, today.year, today.month, filepath)
-        except OSError as e:  # e.g. the file is open in another program, or no write access
-            messagebox.showerror(t("error"), str(e))
-            return
-
-        messagebox.showinfo(t("export_complete"), f"Report saved to:\n{filepath}")
+        ExportPdfDialog(self, self.user)
 
     def _open_import_dialog(self):
         ImportCSVDialog(self, self.user, on_save=self._on_dialog_save)

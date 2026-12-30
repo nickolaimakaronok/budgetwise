@@ -6,6 +6,7 @@ Budget page — set limits per category, see spending vs limit.
 import customtkinter as ctk
 from datetime import date
 from tkinter import messagebox
+from services.analytics_service import get_years_with_data
 from services.budget_service import (
     get_budget_status, set_budget, delete_budget,
     copy_budgets_from_previous_month
@@ -47,7 +48,7 @@ class BudgetPage(ctk.CTkFrame):
         self._build_body()
 
     def _build_header(self):
-        header = ctk.CTkFrame(self, fg_color=BG_HEADER, corner_radius=0, height=72)
+        header = ctk.CTkFrame(self, fg_color=BG_HEADER, corner_radius=0, height=116)
         header.grid(row=0, column=0, sticky="ew")
         header.grid_columnconfigure(1, weight=1)
         header.grid_propagate(False)
@@ -60,14 +61,29 @@ class BudgetPage(ctk.CTkFrame):
 
         self.month_var = ctk.StringVar(value=months_list()[self.month - 1])
 
+        period = ctk.CTkFrame(header, fg_color="transparent")
+        # a row of its own: next to the buttons it doesn't fit a narrow window
+        period.grid(row=1, column=0, columnspan=3, padx=32, pady=(0, 16), sticky="w")
+
         ctk.CTkOptionMenu(
-            header,
+            period,
             values=months_list(),
             variable=self.month_var,
             width=140, height=34, corner_radius=8,
             font=ctk.CTkFont(size=13),
             command=self._on_month_change,
-        ).grid(row=0, column=1, padx=0, pady=16)
+        ).grid(row=0, column=0, padx=(0, 8))
+
+        self.year_var = ctk.StringVar(value=str(self.year))
+
+        ctk.CTkOptionMenu(
+            period,
+            values=[str(year) for year in get_years_with_data(self.user)],
+            variable=self.year_var,
+            width=90, height=34, corner_radius=8,
+            font=ctk.CTkFont(size=13),
+            command=self._on_year_change,
+        ).grid(row=0, column=1)
 
         btn_frame = ctk.CTkFrame(header, fg_color="transparent")
         btn_frame.grid(row=0, column=2, padx=32, pady=12, sticky="e")
@@ -91,6 +107,10 @@ class BudgetPage(ctk.CTkFrame):
 
     def _on_month_change(self, value):
         self.month = months_list().index(value) + 1
+        self._load_rows()
+
+    def _on_year_change(self, value):
+        self.year = int(value)
         self._load_rows()
 
     def _build_body(self):
