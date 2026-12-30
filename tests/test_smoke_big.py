@@ -163,7 +163,7 @@ def tx(note: str) -> Transaction:
 
 def category_key(cat_map: dict, kind: str) -> str:
     """The option-menu text of the first category of this type ("expense" / "income")."""
-    return next(key for key, cat in cat_map.items() if cat.type == kind)
+    return next(key for key, cat in cat_map.items() if cat is not None and cat.type == kind)
 
 
 # ── The walk ──────────────────────────────────────────────────────────────────
@@ -195,6 +195,7 @@ def test_smoke_big(rec):
         _budget(app, rec)
         _goals(app, rec)
         _analytics(app)
+        _archived_category(app, user)
         _settings(app, rec, user)
         _change_main_currency(app, rec)
         _visit_every_page(app)
@@ -278,6 +279,9 @@ def _add_transactions(app, rec, user):
     coffee = tx("Coffee")
     assert (coffee.type, coffee.amount_cents, coffee.currency) == ("expense", 4550, None)
     assert sorted(tg.name for tg in get_transaction_tags(coffee)) == ["food", "test"]
+    # the new tags are in the filter menu at once, without leaving the page
+    [tag_menu] = [m for m in find(page, ctk.CTkOptionMenu) if t("all_tags") in m.cget("values")]
+    assert tag_menu.cget("values") == [t("all_tags"), "#food", "#test"]
 
     # ── income ──
     click(page, t("add_transaction"))
@@ -289,6 +293,20 @@ def _add_transactions(app, rec, user):
     click(d, t("save_transaction"))
     pump(app)
     assert (tx("Salary").type, tx("Salary").amount_cents) == ("income", 500000)
+
+    # ── "No category" can be picked, but a real category is still preselected ──
+    from services.transaction_service import delete_transaction
+    click(page, t("add_transaction"))
+    d = window(app, AddTransactionDialog)
+    assert any(t("uncategorized") in menu.cget("values") for menu in find(d, ctk.CTkOptionMenu))
+    assert d.cat_map[d.cat_var.get()] is not None
+    d.cat_var.set(t("uncategorized"))
+    type_in(d.amount_entry, "7")
+    type_in(d.note_entry, "Unsorted")
+    click(d, t("save_transaction"))
+    pump(app)
+    assert tx("Unsorted").category is None
+    delete_transaction(tx("Unsorted"))
 
     # ── recurring, started two months ago → the copies up to this month appear at once ──
     started = (date.today().replace(day=1) - timedelta(days=40)).replace(day=10)
@@ -481,6 +499,14 @@ def _export_and_import(app, rec, user):
     click(page, t("export_pdf"))
     assert os.path.getsize(rec.save_path) > 1000
 
+    # ── a PDF that can't be written: an error, not "saved" ──
+    infos = len(rec.infos)
+    rec.save_path = str(rec.tmp / "no_such_folder" / "report.pdf")
+    click(page, t("export_pdf"))
+    rec.expected_errors += 1
+    assert len(rec.errors) == rec.expected_errors and "no_such_folder" in rec.errors[-1]
+    assert len(rec.infos) == infos
+
     # ── import our own export back (Amount is column 3, Note column 4) ──
     rec.open_path = str(rec.tmp / "export.csv")
     click(page, t("import_csv"))
@@ -530,8 +556,10 @@ def _budget(app, rec):
     click(page, t("set_limit"))
     d = window(app, SetLimitDialog)
     d.cat_var.set(next(k for k, c in d.cat_map.items() if c.id == cafe.id))
-    type_in(d.limit_entry, "abc")
-    expect_error(rec, t("invalid_limit"), lambda: click(d, t("save_limit")))
+    for limit in ("abc", "0"):
+        type_in(d.limit_entry, limit)
+        expect_error(rec, t("invalid_limit"), lambda: click(d, t("save_limit")))
+    assert Budget.select().count() == 0
     type_in(d.limit_entry, "40")
     click(d, t("save_limit"))
     pump(app)
@@ -608,6 +636,52 @@ def _analytics(app):
     pump(app, 300)
     page._on_month_change(months_list()[date.today().month - 1])
     pump(app, 300)
+
+
+def _archived_category(app, user):
+    """An archived category can't be picked any more, but its old purchases keep it."""
+    from services.transaction_service import add_transaction, delete_transaction
+    from ui.pages.budget import SetLimitDialog
+    from ui.pages.transactions import AddTransactionDialog, EditTransactionDialog
+    old = Category.create(user=user, name="Hobby", icon="🎨", type="expense", is_archived=True)
+    add_transaction(user, "expense", 3000, category=old, note="Paint")
+
+    app.nav_buttons["budget"].invoke()
+    pump(app)
+    click(app.current_frame, t("set_limit"))
+    d = window(app, SetLimitDialog)
+    assert "🎨 Hobby" not in d.cat_map
+    d.destroy()
+
+    app.nav_buttons["transactions"].invoke()
+    pump(app)
+    page = app.current_frame
+    assert "🎨 Hobby" in page.cat_options                # the filter still finds old purchases
+    click(page, t("add_transaction"))
+    d = window(app, AddTransactionDialog)
+    assert "🎨 Hobby" not in d.cat_map
+    d.destroy()
+
+    page._open_edit_dialog(tx("Coffee and cake"))        # somebody else's archived category
+    e = window(app, EditTransactionDialog)
+    assert "🎨 Hobby" not in e.cat_map
+    e.destroy()
+
+    # its own category stays, even next to a new category with the same name
+    twin = None
+    for with_twin in (False, True):
+        if with_twin:
+            twin = Category.create(user=user, name="Hobby", icon="🎨", type="expense")
+        page._open_edit_dialog(tx("Paint"))
+        e = window(app, EditTransactionDialog)
+        assert e.cat_var.get() == "🎨 Hobby"
+        click(e, t("save_changes"))
+        pump(app)
+        assert tx("Paint").category_id == old.id
+
+    delete_transaction(tx("Paint"))
+    twin.delete_instance()
+    old.delete_instance()
 
 
 def _settings(app, rec, user):
