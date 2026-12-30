@@ -47,6 +47,10 @@ def _chart_spine():
     return "#2D2D44" if _is_dark() else "#E2E8F0"
 
 
+def _category_name(category) -> str:
+    return category.name if category else t("uncategorized")
+
+
 class AnalyticsPage(ctk.CTkFrame):
 
     def __init__(self, parent, user, app):
@@ -164,7 +168,7 @@ class AnalyticsPage(ctk.CTkFrame):
             return
 
         bg     = _chart_bg()
-        labels = [c['category'].name for c in categories]
+        labels = [_category_name(c['category']) for c in categories]
         sizes  = [c["spent_cents"] for c in categories]
         colors = [c["color"] for c in categories]
 
@@ -261,7 +265,7 @@ class AnalyticsPage(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 row_f,
-                text=f"{c['icon']}  {c['category'].name}",
+                text=f"{c['icon']}  {_category_name(c['category'])}",
                 font=ctk.CTkFont(size=13), text_color=TEXT_PRIMARY,
             ).grid(row=0, column=0, padx=24, pady=12, sticky="w")
 

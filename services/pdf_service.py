@@ -43,12 +43,16 @@ MONTH_NAMES = [
 ]
 
 
+def _category_name(category) -> str:
+    return category.name if category else "Uncategorized"     # the report is in English
+
+
 def _pie_chart_image(categories) -> Image | None:
     """Renders a pie chart and returns it as a ReportLab Image (in-memory PNG)."""
     if not categories:
         return None
 
-    labels = [c["category"].name for c in categories]
+    labels = [_category_name(c["category"]) for c in categories]
     sizes  = [c["spent_cents"] for c in categories]
     clrs   = [c["color"] for c in categories]
 
@@ -172,7 +176,7 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
         cat_data = [["Category", "Spent", "% of Total"]]
         for c in categories:
             cat_data.append([
-                f"{c['icon']}  {c['category'].name}",
+                f"{c['icon']}  {_category_name(c['category'])}",
                 format_money_short(c["spent_cents"]),
                 f"{c['percent']}%",
             ])
@@ -201,7 +205,7 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
 
         tx_data = [["Date", "Category", "Note", "Amount"]]
         for tx in txs:
-            cat_name = tx.category.name if tx.category else "Uncategorized"
+            cat_name = _category_name(tx.category)
             sign     = "+" if tx.type == "income" else "\u2212"
             amount   = f"{sign}{format_money_short(tx.amount_cents)}"
             note     = (tx.note[:32] + "…") if len(tx.note) > 32 else tx.note
