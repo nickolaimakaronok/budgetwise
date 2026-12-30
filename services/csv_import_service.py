@@ -11,14 +11,15 @@ import csv
 import io
 import logging
 import re
+from collections import Counter
 from datetime import datetime, date
 from typing import Optional
 
-from models.models import Category, User
+from models.models import Category, Transaction, User
 from utils.currencies import CURRENCIES
 from utils.formatters import parse_money
 from services.currency_service import (
-    add_transaction_in_currency, get_rate, normalize_currency_code, parse_rate,
+    add_transaction_in_currency, convert_cents, get_rate, normalize_currency_code, parse_rate,
 )
 from db.database import db
 
@@ -273,7 +274,7 @@ def resolve_type(detected_type: str, sign_mode: str) -> str:
     return detected_type        # SIGN_SIGNED: minus → expense, otherwise income
 
 
-def import_transactions(
+def prepare_import(
     user: User,
     filepath: str,
     date_col: int,
@@ -286,7 +287,8 @@ def import_transactions(
     rate=None,
 ) -> dict:
     """
-    Imports transactions from a CSV file.
+    Reads the whole CSV file and saves NOTHING: the user first sees which rows
+    are new, which are in the app already and which can't be read.
 
     Args:
         user:         Current user
@@ -306,9 +308,10 @@ def import_transactions(
 
     Returns:
         {
-            "imported": 42,
-            "skipped":  3,
-            "errors":   ["Row 15: invalid date '32.13.2025'", ...],
+            "new":        [row, ...],   # rows for save_import()
+            "duplicates": [row, ...],   # the same, but already in the app
+            "skipped":    3,            # empty rows and zero amounts
+            "errors":     ["Row 15: invalid date '32.13.2025'", ...],
         }
     """
     if sign_mode not in SIGN_MODES:
@@ -327,14 +330,11 @@ def import_transactions(
         currency, rate = None, None
 
     loaded = load_csv_text(filepath)
-    delimiter = loaded["delimiter"]
-
-    imported = 0
+    rows, errors = [], []
     skipped = 0
-    errors = []
 
     with io.StringIO(loaded["text"]) as f:
-        reader = csv.reader(f, delimiter=delimiter)
+        reader = csv.reader(f, delimiter=loaded["delimiter"])
 
         if skip_header:
             next(reader, None)
@@ -363,6 +363,8 @@ def import_transactions(
                 if amount_cents == 0:
                     skipped += 1
                     continue
+                if currency is not None and convert_cents(amount_cents, rate) <= 0:
+                    raise ValueError(f"Amount '{amount_text}' is less than 0.01 in {user.currency}")
 
                 tx_type = resolve_type(detected_type, sign_mode)
 
@@ -371,28 +373,80 @@ def import_transactions(
                 if note_col is not None and note_col < len(row):
                     note = row[note_col].strip()
 
-                # Try to auto-match category from note (same type only)
-                category = find_category_by_name(user, note, tx_type)
-
-                # main currency: saved as is; another one: converted with `rate`
-                add_transaction_in_currency(
-                    user, tx_type, amount_cents, currency, rate,
-                    category=category,
-                    tx_date=tx_date,
-                    note=note[:200],  # limit note length
-                )
-
-                imported += 1
+                rows.append({
+                    "type":         tx_type,
+                    "amount_cents": amount_cents,        # in the currency of the file
+                    "currency":     currency,
+                    "rate":         rate,
+                    # auto-matched from the note (same type only)
+                    "category":     find_category_by_name(user, note, tx_type),
+                    "tx_date":      tx_date,
+                    "note":         note[:200].strip(),  # limit note length
+                })
 
             except Exception as e:
                 errors.append(f"Row {row_num}: {str(e)}")
-                if len(errors) > 50:
-                    errors.append("... (too many errors, stopped)")
-                    break
 
-    logger.info(f"CSV import: {imported} imported, {skipped} skipped, {len(errors)} errors")
+    new, duplicates = _split_duplicates(user, rows, currency)
+    return {"new": new, "duplicates": duplicates, "skipped": skipped, "errors": errors}
+
+
+def _split_duplicates(user: User, rows: list[dict], currency: Optional[str]) -> tuple[list, list]:
+    """
+    Splits rows into (new, already in the app). The same purchase: same day,
+    type, note and amount. Equal rows are counted, not just looked up: two
+    coffees in the file and one in the app → one of them is new.
+    """
+    if not rows:
+        return [], []
+
+    dates = [row["tx_date"] for row in rows]
+    saved = Transaction.select().where(
+        Transaction.user == user,
+        Transaction.date >= min(dates),
+        Transaction.date <= max(dates),
+    )
+    if currency is not None:
+        # compared by what was paid: the converted amount depends on the rate
+        saved = saved.where(Transaction.currency == currency)
+    left = Counter(
+        (tx.date, tx.type, tx.note, tx.amount_cents if currency is None else tx.original_amount_cents)
+        for tx in saved
+    )
+
+    new, duplicates = [], []
+    for row in rows:
+        key = (row["tx_date"], row["type"], row["note"], row["amount_cents"])
+        if left[key] > 0:
+            left[key] -= 1
+            duplicates.append(row)
+        else:
+            new.append(row)
+    return new, duplicates
+
+
+def save_import(user: User, rows: list[dict]) -> int:
+    """
+    Saves rows from prepare_import() in one database transaction: all or none.
+    Returns how many were saved.
+    """
+    with Transaction._meta.database.atomic():
+        for row in rows:
+            # main currency: saved as is; another one: converted with the rate
+            add_transaction_in_currency(user, **row)
+    logger.info(f"CSV import: {len(rows)} saved")
+    return len(rows)
+
+
+def import_transactions(user: User, *args, **kwargs) -> dict:
+    """
+    prepare_import() + save_import() without questions: saves the new rows,
+    leaves out duplicates and rows with errors. Same arguments as prepare_import.
+    """
+    plan = prepare_import(user, *args, **kwargs)
     return {
-        "imported": imported,
-        "skipped":  skipped,
-        "errors":   errors,
+        "imported":   save_import(user, plan["new"]),
+        "duplicates": len(plan["duplicates"]),
+        "skipped":    plan["skipped"],
+        "errors":     plan["errors"],
     }

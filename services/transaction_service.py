@@ -62,7 +62,9 @@ Usage:
         raise ValueError("Type must be 'income' or 'expense'")
 
     tx_date = tx_date or date_type.today()
-    with db:
+    # not "with db": that closes the database at the end, which fails inside a
+    # bigger transaction (a CSV import saves all its rows or none)
+    with Transaction._meta.database.atomic():
         tx = Transaction.create(
             user=user,
             type=type,
