@@ -195,6 +195,7 @@ def test_smoke_big(rec):
         _budget(app, rec)
         _goals(app, rec)
         _analytics(app)
+        _archived_category(app, user)
         _settings(app, rec, user)
         _change_main_currency(app, rec)
         _visit_every_page(app)
@@ -620,6 +621,52 @@ def _analytics(app):
     pump(app, 300)
     page._on_month_change(months_list()[date.today().month - 1])
     pump(app, 300)
+
+
+def _archived_category(app, user):
+    """An archived category can't be picked any more, but its old purchases keep it."""
+    from services.transaction_service import add_transaction, delete_transaction
+    from ui.pages.budget import SetLimitDialog
+    from ui.pages.transactions import AddTransactionDialog, EditTransactionDialog
+    old = Category.create(user=user, name="Hobby", icon="🎨", type="expense", is_archived=True)
+    add_transaction(user, "expense", 3000, category=old, note="Paint")
+
+    app.nav_buttons["budget"].invoke()
+    pump(app)
+    click(app.current_frame, t("set_limit"))
+    d = window(app, SetLimitDialog)
+    assert "🎨 Hobby" not in d.cat_map
+    d.destroy()
+
+    app.nav_buttons["transactions"].invoke()
+    pump(app)
+    page = app.current_frame
+    assert "🎨 Hobby" in page.cat_options                # the filter still finds old purchases
+    click(page, t("add_transaction"))
+    d = window(app, AddTransactionDialog)
+    assert "🎨 Hobby" not in d.cat_map
+    d.destroy()
+
+    page._open_edit_dialog(tx("Coffee and cake"))        # somebody else's archived category
+    e = window(app, EditTransactionDialog)
+    assert "🎨 Hobby" not in e.cat_map
+    e.destroy()
+
+    # its own category stays, even next to a new category with the same name
+    twin = None
+    for with_twin in (False, True):
+        if with_twin:
+            twin = Category.create(user=user, name="Hobby", icon="🎨", type="expense")
+        page._open_edit_dialog(tx("Paint"))
+        e = window(app, EditTransactionDialog)
+        assert e.cat_var.get() == "🎨 Hobby"
+        click(e, t("save_changes"))
+        pump(app)
+        assert tx("Paint").category_id == old.id
+
+    delete_transaction(tx("Paint"))
+    twin.delete_instance()
+    old.delete_instance()
 
 
 def _settings(app, rec, user):

@@ -37,6 +37,22 @@ def salary_cat(user):
     return Category.create(user=user, name="Salary", icon="💼", color="#16A34A", type="income")
 
 
+# ── CategoryService ───────────────────────────────────────────────────────────
+
+class TestCategoryService:
+
+    def test_active_categories_skip_archived_and_other_users(self, user, groceries, salary_cat):
+        from services.category_service import get_active_categories
+        Category.create(user=None, name="Cafe", type="expense")            # a system category
+        Category.create(user=user, name="Books", type="expense", is_archived=True)
+        Category.create(user=User.create(name="Other", currency="USD"), name="Alien", type="expense")
+        assert [c.name for c in get_active_categories(user)] == ["Cafe", "Groceries", "Salary"]
+
+    def test_active_categories_of_one_type(self, user, groceries, salary_cat):
+        from services.category_service import get_active_categories
+        assert [c.name for c in get_active_categories(user, type="expense")] == ["Groceries"]
+
+
 # ── TransactionService ────────────────────────────────────────────────────────
 
 class TestTransactionService:
