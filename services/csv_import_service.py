@@ -15,6 +15,7 @@ from typing import Optional
 
 from models.models import Category, User
 from utils.currencies import CURRENCIES
+from utils.formatters import parse_money
 from services.currency_service import (
     add_transaction_in_currency, get_rate, normalize_currency_code, parse_rate,
 )
@@ -156,59 +157,32 @@ def parse_amount(text: str) -> tuple[int, str]:
       "+45.50"   → (4550, "income")
       "1,234.50" → (123450, "income")
       "1.234,50" → (123450, "income")  # European format
+      "(45.50)"  → (4550, "expense")   # accounting style
+    Thousands and cents are told apart by parse_money — one rule for the whole app.
     """
     # also accept the typographic minus "−" (U+2212) some exports use
-    cleaned = text.strip().replace(" ", "").replace("\u2212", "-")
+    cleaned = "".join(text.split()).replace("\u2212", "-")
 
     # Remove currency codes and symbols ("ILS", "₪", "BYN", "Br", …) and "CHF"
     for code, (symbol, _name) in CURRENCIES.items():
         cleaned = cleaned.replace(code, "").replace(symbol, "")
     cleaned = cleaned.replace("CHF", "")
 
-    cleaned = cleaned.strip()
-
     if not cleaned:
         raise ValueError(f"Empty amount: '{text}'")
 
-    # Detect European format: "1.234,50" (dot as thousands, comma as decimal)
-    if "," in cleaned and "." in cleaned:
-        if cleaned.rindex(",") > cleaned.rindex("."):
-            # European: 1.234,50
-            cleaned = cleaned.replace(".", "").replace(",", ".")
-        else:
-            # American: 1,234.50
-            cleaned = cleaned.replace(",", "")
-    elif "," in cleaned and "." not in cleaned:
-        # Could be "1234,50" (European decimal) or "1,234" (American thousands)
-        parts = cleaned.split(",")
-        if len(parts) == 2 and len(parts[1]) <= 2:
-            # Likely European decimal: "1234,50"
-            cleaned = cleaned.replace(",", ".")
-        else:
-            # Likely American thousands: "1,234"
-            cleaned = cleaned.replace(",", "")
-
-    # Parse sign
-    is_negative = False
-    if cleaned.startswith("-"):
-        is_negative = True
-        cleaned = cleaned[1:]
-    elif cleaned.startswith("+"):
-        cleaned = cleaned[1:]
     # Some banks use parentheses for negative: (45.50)
-    elif cleaned.startswith("(") and cleaned.endswith(")"):
-        is_negative = True
+    in_parentheses = cleaned.startswith("(") and cleaned.endswith(")")
+    if in_parentheses:
         cleaned = cleaned[1:-1]
 
     try:
-        amount = float(cleaned)
+        cents = parse_money(cleaned)
     except ValueError:
         raise ValueError(f"Cannot parse amount: '{text}'")
 
-    amount_cents = round(abs(amount) * 100)
-    tx_type = "expense" if is_negative else "income"
-
-    return amount_cents, tx_type
+    tx_type = "expense" if in_parentheses or cents < 0 else "income"
+    return abs(cents), tx_type
 
 
 def parse_date_flexible(text: str, fmt: str) -> date:

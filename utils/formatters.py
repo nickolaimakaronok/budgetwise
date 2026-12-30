@@ -3,7 +3,9 @@ utils/formatters.py
 Formatting helpers for money, dates, and other display values.
 """
 
+import re
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from utils.currencies import CURRENCIES
 
@@ -43,20 +45,45 @@ def format_money_short(amount_cents: int) -> str:
     return format_money(amount_cents)
 
 
+# Cents: one or two digits. Four or more are fine if the rest are zeros ("45.5000",
+# as some banks export); exactly three would look like thousands.
+_CENTS = r"(?:\d{1,2}|\d{2}0{2,})"
+
+# "1,500", "1.500.000", "1,500.50": groups of exactly three digits with the same
+# separator, not starting with a zero; the cents come after the OTHER separator
+_WITH_THOUSANDS = re.compile(
+    rf"[+-]?[1-9]\d{{0,2}}(?P<sep>[.,])\d{{3}}(?:(?P=sep)\d{{3}})*(?:(?!(?P=sep))[.,]{_CENTS})?"
+)
+# "1500", "12,50", "5." (still typing), and "0,500" / ".5" — below one, any length
+_PLAIN = re.compile(rf"[+-]?(?:\d+(?:[.,]{_CENTS}?)?|0*[.,]\d+)")
+
+
 def parse_money(text: str) -> int:
     """
-    Parses a user-entered string into cents.
-    "1500"    → 150000
-    "1500.50" → 150050
-    "1 500.5" → 150050
+    Parses an amount — typed by the user or from a bank CSV — into cents.
+    "1500.50"  → 150050
+    "12,50"    → 1250
+    "1,500"    → 150000      three digits after a separator are thousands
+    "1.500,50" → 150050
+    Raises ValueError if the amount is unclear ("1500,000", "1,50,000"):
+    asking again is better than silently saving a wrong amount.
+    Not for exchange rates — 3.950 is a normal rate, see currency_service.parse_rate.
     """
-    cleaned = text.strip().replace(" ", "").replace(",", ".")
+    cleaned = "".join(text.split())      # all spaces, non-breaking ones too
     # Strip currency symbols
     for sym in CURRENCY_SYMBOLS.values():
         cleaned = cleaned.replace(sym, "")
+
+    grouped = _WITH_THOUSANDS.fullmatch(cleaned)
+    if grouped:
+        cleaned = cleaned.replace(grouped["sep"], "")
+    elif not _PLAIN.fullmatch(cleaned):
+        raise ValueError(f"Invalid amount format: '{text}'")
+
     try:
-        return round(float(cleaned) * 100)
-    except (ValueError, OverflowError):  # "abc", "nan" — and "inf", which crashed before
+        cents = Decimal(cleaned.replace(",", ".")) * 100
+        return int(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    except InvalidOperation:             # more digits than Decimal can keep exactly
         raise ValueError(f"Invalid amount format: '{text}'")
 
 

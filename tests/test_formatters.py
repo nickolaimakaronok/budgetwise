@@ -61,6 +61,46 @@ class TestParseMoney:
         parsed = parse_money(str(original / 100))
         assert parsed == original
 
+    @pytest.mark.parametrize("text, cents", [
+        # thousands: groups of exactly three digits
+        ("1,500",         150000),       # was saved as 1.50
+        ("1.500",         150000),
+        ("12,500",        1250000),
+        ("1,500,000",     150000000),
+        ("1.500.000",     150000000),
+        ("1 500 000",     150000000),
+        ("1\u00a0500,50", 150050),       # non-breaking space, as in copied text
+        # thousands and cents: two different separators
+        ("1,500.50",      150050),
+        ("1.500,5",       150050),
+        ("1.500.000,50",  150000050),
+        ("-1,500 ₪",      -150000),
+        # cents
+        ("12,50",         1250),
+        ("12.5",          1250),
+        ("0,500",         50),           # thousands never start with a zero
+        ("0.505",         51),           # half up, exact: float would be 50.4999…
+        (".5",            50),
+        ("5.",            500),          # while still typing
+        ("45.5000",       4550),         # four decimals, as some banks export
+    ])
+    def test_separators(self, text, cents):
+        assert parse_money(text) == cents
+
+    @pytest.mark.parametrize("text", [
+        "1,50,000",       # a group of two digits
+        "1500,000",       # 1500 or 1 500 000? — ask again, don't guess
+        "1,500.000",
+        "1,500,00",
+        "1.500.50,5",
+        "1,,500",
+        "1e3", "nan", "inf", ".", "-", "",
+        "9" * 40,         # too long for Decimal's precision: an error, not a crash
+    ])
+    def test_unclear_amount_is_rejected(self, text):
+        with pytest.raises(ValueError):
+            parse_money(text)
+
 
 class TestPercent:
     def test_half(self):
