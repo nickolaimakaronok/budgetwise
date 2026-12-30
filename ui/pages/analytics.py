@@ -8,9 +8,11 @@ import customtkinter as ctk
 from datetime import date
 from calendar import monthrange
 
-import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+# Figure, not pyplot: plt.subplots() also creates a window of its own for every
+# chart, and destroying a native macOS one crashed Python (tests/test_charts.py)
+from matplotlib.figure import Figure
 
 from services.analytics_service import (
     get_spending_by_category, get_daily_totals, get_month_summary
@@ -166,7 +168,8 @@ class AnalyticsPage(ctk.CTkFrame):
         sizes  = [c["spent_cents"] for c in categories]
         colors = [c["color"] for c in categories]
 
-        fig, ax = plt.subplots(figsize=(7, 3.6), facecolor=bg)
+        fig = Figure(figsize=(7, 3.6), facecolor=bg)
+        ax = fig.subplots()
         ax.set_facecolor(bg)
         wedges, texts, autotexts = ax.pie(
             sizes, labels=None, colors=colors,
@@ -190,7 +193,6 @@ class AnalyticsPage(ctk.CTkFrame):
         canvas = FigureCanvasTkAgg(fig, master=card)
         canvas.draw()
         canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
-        plt.close(fig)
 
     def _build_bar_chart(self, daily):
         card = ctk.CTkFrame(self.scroll, fg_color=BG_CARD, corner_radius=12)
@@ -208,7 +210,8 @@ class AnalyticsPage(ctk.CTkFrame):
         text_c  = _chart_text()
         empty_c = "#2D2D44" if _is_dark() else "#F1F5F9"
 
-        fig, ax = plt.subplots(figsize=(7, 2.8), facecolor=bg)
+        fig = Figure(figsize=(7, 2.8), facecolor=bg)
+        ax = fig.subplots()
         ax.set_facecolor(bg)
 
         ax.bar(
@@ -229,7 +232,6 @@ class AnalyticsPage(ctk.CTkFrame):
         canvas = FigureCanvasTkAgg(fig, master=card)
         canvas.draw()
         canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
-        plt.close(fig)
 
     def _build_category_table(self, categories):
         if not categories:
@@ -305,7 +307,8 @@ class AnalyticsPage(ctk.CTkFrame):
             font=ctk.CTkFont(size=15, weight="bold"), text_color=TEXT_PRIMARY,
         ).grid(row=0, column=0, padx=24, pady=(20, 12), sticky="w")
 
-        fig, ax = plt.subplots(figsize=(7, 3.5), facecolor=bg)
+        fig = Figure(figsize=(7, 3.5), facecolor=bg)
+        ax = fig.subplots()
         ax.set_facecolor(bg)
 
         ax.plot(months, income,  color="#16A34A", linewidth=2.5,
@@ -333,7 +336,6 @@ class AnalyticsPage(ctk.CTkFrame):
         canvas = FigureCanvasTkAgg(fig, master=card)
         canvas.draw()
         canvas.get_tk_widget().grid(row=1, column=0, padx=24, pady=(0, 20), sticky="ew")
-        plt.close(fig)
 
     # ── v1.8.0 — Year statistics cards ────────────────────────────────────────
 
