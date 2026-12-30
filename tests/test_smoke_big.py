@@ -163,7 +163,7 @@ def tx(note: str) -> Transaction:
 
 def category_key(cat_map: dict, kind: str) -> str:
     """The option-menu text of the first category of this type ("expense" / "income")."""
-    return next(key for key, cat in cat_map.items() if cat.type == kind)
+    return next(key for key, cat in cat_map.items() if cat is not None and cat.type == kind)
 
 
 # ── The walk ──────────────────────────────────────────────────────────────────
@@ -289,6 +289,20 @@ def _add_transactions(app, rec, user):
     click(d, t("save_transaction"))
     pump(app)
     assert (tx("Salary").type, tx("Salary").amount_cents) == ("income", 500000)
+
+    # ── "No category" can be picked, but a real category is still preselected ──
+    from services.transaction_service import delete_transaction
+    click(page, t("add_transaction"))
+    d = window(app, AddTransactionDialog)
+    assert any(t("uncategorized") in menu.cget("values") for menu in find(d, ctk.CTkOptionMenu))
+    assert d.cat_map[d.cat_var.get()] is not None
+    d.cat_var.set(t("uncategorized"))
+    type_in(d.amount_entry, "7")
+    type_in(d.note_entry, "Unsorted")
+    click(d, t("save_transaction"))
+    pump(app)
+    assert tx("Unsorted").category is None
+    delete_transaction(tx("Unsorted"))
 
     # ── recurring, started two months ago → the copies up to this month appear at once ──
     started = (date.today().replace(day=1) - timedelta(days=40)).replace(day=10)

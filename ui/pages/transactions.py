@@ -585,8 +585,13 @@ class AddTransactionDialog(ctk.CTkToplevel):
             (Category.user == self.user) | (Category.user.is_null())
         ).order_by(Category.name))
 
-        self.cat_map = {f"{c.icon} {c.name}": c for c in categories}
-        self.cat_var = ctk.StringVar(value=list(self.cat_map.keys())[0])
+        # "No category" comes first, as in the Edit window, but the first real
+        # category is preselected: most new transactions should have one
+        self.cat_map = {t("uncategorized"): None}
+        self.cat_map.update({f"{c.icon} {c.name}": c for c in categories})
+        default_key = next((key for key, cat in self.cat_map.items() if cat is not None),
+                           t("uncategorized"))
+        self.cat_var = ctk.StringVar(value=default_key)
         ctk.CTkOptionMenu(
             self, values=list(self.cat_map.keys()),
             variable=self.cat_var,
