@@ -13,10 +13,11 @@ logger = logging.getLogger(__name__)
 
 
 def get_goals(user) -> list[Goal]:
+    """Active and completed goals, newest first (the id decides if created_at is equal)."""
     goals = list(Goal.select().where(
         Goal.user == user,
         Goal.status.in_(["active", "completed"]),
-    ).order_by(Goal.created_at.desc()))
+    ).order_by(Goal.created_at.desc(), Goal.id.desc()))
     return goals
 
 
@@ -133,7 +134,7 @@ def get_completed_goals(user) -> list[Goal]:
     return list(Goal.select().where(
         Goal.user == user,
         Goal.status == "completed",
-    ).order_by(Goal.created_at.desc()))
+    ).order_by(Goal.created_at.desc(), Goal.id.desc()))
 
 
 def get_goal_progress(goal: Goal) -> dict:

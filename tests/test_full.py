@@ -1053,6 +1053,16 @@ class TestGoalService:
         goals = get_goals(user)
         assert goals[0].name == "Second"
 
+    def test_goals_created_at_the_same_moment_newest_first(self, user):
+        """The Windows clock can give two goals the same created_at — then the id decides."""
+        from datetime import datetime
+        from services.goal_service import add_goal, get_goals, get_completed_goals
+        add_goal(user, "First", 100000)
+        add_goal(user, "Second", 200000)
+        Goal.update(created_at=datetime(2026, 1, 1), status="completed").execute()
+        assert [g.name for g in get_goals(user)] == ["Second", "First"]
+        assert [g.name for g in get_completed_goals(user)] == ["Second", "First"]
+
     def test_get_goals_excludes_archived(self, user):
         from services.goal_service import add_goal, get_goals, archive_goal
         g = add_goal(user, "Goal", 100000)
