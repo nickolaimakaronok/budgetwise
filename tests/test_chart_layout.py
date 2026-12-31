@@ -38,3 +38,23 @@ def test_legend_text_can_be_drawn():
     """No squares for emoji, and Hebrew in the order it is drawn in (left to right)."""
     fig = _pie_figure(_rows(["🍕 Pizza", "אוכל"]))
     assert [text.get_text() for text in fig.legends[0].get_texts()] == ["Pizza", "אוכל"[::-1]]
+
+
+def test_small_slices_have_no_percentage():
+    """Next to each other they were printed on top of one another."""
+    rows = _rows(["Rent", "Food", "Bus", "Tea", "Gum"])
+    for row, cents in zip(rows, (7000, 2600, 200, 100, 100)):
+        row["spent_cents"] = cents
+    fig = _pie_figure(rows)
+    assert [text.get_text() for text in fig.axes[0].texts if "%" in text.get_text()] == ["70%", "26%"]
+
+
+def test_labels_of_the_smallest_shown_slices_do_not_overlap():
+    rows = _rows([str(i) for i in range(20)])
+    for row in rows:
+        row["spent_cents"] = 500                                 # 5% each
+    fig = _pie_figure(rows)
+    FigureCanvasAgg(fig).draw()
+    boxes = [text.get_window_extent() for text in fig.axes[0].texts if text.get_text() == "5%"]
+    assert len(boxes) == 20
+    assert not any(a.overlaps(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])

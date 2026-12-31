@@ -125,3 +125,47 @@ def test_long_text_stays_in_its_column(tmp_path, printed):
 def test_line_breaks_in_a_note_become_spaces(tmp_path, printed):
     _report(tmp_path, note="first\nsecond")
     assert "first second" in _text(printed)
+
+
+def test_pdf_pie_has_no_percentage_on_small_slices(monkeypatch):
+    from matplotlib.axes import Axes
+    labels, real = [], Axes.pie
+
+    def spy(self, *args, **kwargs):
+        result = real(self, *args, **kwargs)
+        labels.extend(text.get_text() for text in result[2])
+        return result
+    monkeypatch.setattr(Axes, "pie", spy)
+
+    pdf_service._pie_chart_image(
+        [{"category": None, "spent_cents": cents, "color": "#16A34A"} for cents in (9700, 200, 100)])
+    assert labels == ["97%", "", ""]
+
+
+@pytest.mark.parametrize("categories", range(1, 16))
+def test_transactions_heading_is_on_the_page_of_its_rows(tmp_path, monkeypatch, categories):
+    """Each category moves the heading further down the page, over the page break."""
+    from reportlab.pdfgen.canvas import Canvas
+    pages, real_text, real_page = {}, PDFTextObject._formatText, Canvas.showPage
+    page = [1]
+
+    def text_spy(self, text):
+        text = text if isinstance(text, str) else text.decode("utf-8")
+        pages.setdefault(text, page[0])
+        return real_text(self, text)
+
+    def page_spy(self):
+        page[0] += 1
+        return real_page(self)
+    monkeypatch.setattr(PDFTextObject, "_formatText", text_spy)
+    monkeypatch.setattr(Canvas, "showPage", page_spy)
+
+    user = User.create(name="Nick", currency="USD")
+    for i in range(categories):
+        cat = Category.create(user=user, name=f"Cat{i}", type="expense")
+        add_transaction(user, "expense", 1000, cat, date(2026, 3, 1 + i), f"note{i}")
+    pdf_service.generate_monthly_report(user, 2026, 3, str(tmp_path / "report.pdf"))
+
+    newest = f"note{categories - 1}"                             # the first row of the table
+    heading = next(p for text, p in pages.items() if "All" in text and "Transactions" in text or text == "All")
+    assert heading == pages[newest]

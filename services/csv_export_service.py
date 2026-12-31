@@ -16,7 +16,23 @@ Columns: Date | Type | Category | Amount | Note | Tags | Original amount | Curre
 import csv
 
 from utils.formatters import format_date
-from utils.i18n import t
+from utils.i18n import TRANSLATIONS, t
+
+# The header, as keys of utils/i18n.py. The importer recognises our own files by
+# it, so a new column goes to the END; the first six are all that 2.0 wrote.
+COLUMNS = ("date", "type", "category", "amount", "note", "tags",
+           "original_amount", "currency", "exchange_rate")
+COLUMNS_2_0 = COLUMNS[:6]
+
+
+def is_own_header(headers: list[str]) -> bool:
+    """True for the first line of a file written by export_transactions_csv, in any language."""
+    headers = [h.strip() for h in headers]
+    return any(
+        headers == [texts[key] for key in columns]
+        for texts in TRANSLATIONS.values()
+        for columns in (COLUMNS, COLUMNS_2_0)
+    )
 
 
 def _signed_text(cents: int, tx_type: str) -> str:
@@ -42,8 +58,7 @@ def export_transactions_csv(txs, filepath: str) -> int:
 
     with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
-        writer.writerow([t("date"), t("type"), t("category"), t("amount"), t("note"), t("tags"),
-                         t("original_amount"), t("currency"), t("exchange_rate")])
+        writer.writerow([t(key) for key in COLUMNS])
         for tx in txs:
             tag_names = getattr(tx, "tag_names", None)
             if tag_names is None:

@@ -15,7 +15,7 @@ from services.tag_service import (
     get_all_tags, get_transaction_tags, set_transaction_tags,
     parse_tags_string, format_tags_edit,
 )
-from services.csv_export_service import export_transactions_csv
+from services.csv_export_service import COLUMNS, export_transactions_csv
 from services.currency_service import (
     add_transaction_in_currency, get_rates, parse_rate, update_transaction_in_currency,
 )
@@ -941,10 +941,25 @@ class ImportCSVDialog(ctk.CTkToplevel):
         encoding = ENCODING_LABELS.get(self.preview["encoding"], self.preview["encoding"])
         info_text = (f'{t("import_file_info", self.preview["total_rows"])}'
                      f'  ·  {t("encoding")}: {encoding}')
+        info = ctk.CTkFrame(self, fg_color="transparent")
+        info.grid(row=1, column=0, padx=28, pady=(0, 16), sticky="ew")
         ctk.CTkLabel(
-            self, text=info_text,
+            info, text=info_text,
             font=ctk.CTkFont(size=12), text_color=TEXT_SECONDARY,
-        ).grid(row=1, column=0, padx=28, pady=(0, 16), sticky="w")
+        ).grid(row=0, column=0, sticky="w")
+
+        # A file written by this app: everything is read from it, no columns to pick
+        self.own_file_var = ctk.BooleanVar(value=self.preview["own"])
+        if self.preview["own"]:
+            ctk.CTkCheckBox(
+                info, text=t("own_file"), variable=self.own_file_var,
+                font=ctk.CTkFont(size=13, weight="bold"), text_color=TEXT_PRIMARY,
+                checkbox_width=20, checkbox_height=20, command=self._on_own_file,
+            ).grid(row=1, column=0, pady=(8, 0), sticky="w")
+            ctk.CTkLabel(
+                info, text=t("own_file_hint", currency_symbol(self.user.currency)),
+                font=ctk.CTkFont(size=12), text_color=TEXT_SECONDARY, wraplength=550, justify="left",
+            ).grid(row=2, column=0, pady=(4, 0), sticky="w")
 
         # ── Column mapping ────────────────────────────────────────────────
         mapping = ctk.CTkFrame(self, fg_color=BG_CARD, corner_radius=12)
@@ -1024,6 +1039,16 @@ class ImportCSVDialog(ctk.CTkToplevel):
         # File currency — e.g. the statement of a euro card (only if there are saved rates)
         self._build_currency_row(mapping, row=6)
 
+        # everything the user can set by hand; locked while the file is read as our own
+        self.mapping_inputs = [w for frame in (mapping, *mapping.winfo_children())
+                               for w in frame.winfo_children()
+                               if isinstance(w, (ctk.CTkOptionMenu, ctk.CTkEntry))]
+        if self.preview["own"]:
+            self.amount_col_var.set(col_options[COLUMNS.index("amount")])
+            self.note_col_var.set(col_options[COLUMNS.index("note")])
+            self._guess_sign_mode()
+            self._on_own_file()
+
         # ── Preview table ─────────────────────────────────────────────────
         ctk.CTkLabel(
             self, text=t("preview"),
@@ -1038,17 +1063,18 @@ class ImportCSVDialog(ctk.CTkToplevel):
             ctk.CTkLabel(
                 preview_frame, text=h,
                 font=ctk.CTkFont(size=11, weight="bold"),
-                text_color=TEXT_SECONDARY, width=90,
+                text_color=TEXT_SECONDARY, width=80,
             ).grid(row=0, column=i, padx=6, pady=6)
 
         # Data rows
-        for r, row in enumerate(self.preview["rows"][:4]):
+        shown_rows = 2 if self.preview["own"] else 4         # the tick above needs the room
+        for r, row in enumerate(self.preview["rows"][:shown_rows]):
             for i, cell in enumerate(row[:6]):
                 display = cell[:15] + "…" if len(cell) > 15 else cell
                 ctk.CTkLabel(
                     preview_frame, text=display,
                     font=ctk.CTkFont(size=11),
-                    text_color=TEXT_PRIMARY, width=90,
+                    text_color=TEXT_PRIMARY, width=80,
                 ).grid(row=r + 1, column=i, padx=6, pady=3)
 
         # ── Import button ─────────────────────────────────────────────────
@@ -1077,6 +1103,11 @@ class ImportCSVDialog(ctk.CTkToplevel):
             font=ctk.CTkFont(size=15, weight="bold"),
             command=self._do_import,
         ).grid(row=0, column=1, sticky="ew")
+
+    def _on_own_file(self):
+        state = "disabled" if self.own_file_var.get() else "normal"
+        for widget in self.mapping_inputs:
+            widget.configure(state=state)
 
     def _build_currency_row(self, mapping, row: int):
         """File currency: [EUR ▾]  1 EUR = [3.95] ₪ — the rate is the saved one, editable."""
@@ -1131,7 +1162,22 @@ class ImportCSVDialog(ctk.CTkToplevel):
                 break
 
     def _do_import(self):
-        from services.csv_import_service import prepare_import, DATE_FORMATS
+        from services.csv_import_service import (
+            DATE_FORMATS, missing_categories, prepare_import, prepare_own_import,
+        )
+
+        if self.own_file_var.get():
+            try:
+                plan = prepare_own_import(self.user, self.filepath)
+            except Exception as e:
+                messagebox.showerror(t("error"), str(e))
+                return
+            if (plan["errors"] or plan["duplicates"] or plan["other_currency"]
+                    or missing_categories(plan["new"])):
+                self._build_review(plan)
+            else:
+                self._save_rows(plan, plan["new"])
+            return
 
         # Parse column indices from dropdown values ("0: Date" → 0)
         date_col = int(self.date_col_var.get().split(":")[0])
@@ -1220,25 +1266,48 @@ class ImportCSVDialog(ctk.CTkToplevel):
                 checkbox_width=20, checkbox_height=20, command=lambda: self._update_review_button(plan),
             ).grid(row=4, column=0, columnspan=2, pady=(0, 16), sticky="w")
 
+        # our own export: which categories will be created, and a doubt about the currency
+        self.new_categories_label = ctk.CTkLabel(
+            self.review, text="", font=ctk.CTkFont(size=13), text_color=TEXT_PRIMARY,
+            wraplength=550, justify="left",
+        )
+        self.new_categories_label.grid(row=5, column=0, columnspan=2, pady=(0, 12), sticky="w")
+        if plan.get("other_currency"):
+            ctk.CTkLabel(
+                self.review, text=t("own_file_other_currency", currency_symbol(self.user.currency)),
+                font=ctk.CTkFont(size=13, weight="bold"), text_color="#DC2626",
+                wraplength=550, justify="left",
+            ).grid(row=6, column=0, columnspan=2, pady=(0, 12), sticky="w")
+
         ctk.CTkButton(
             self.review, text=t("back"), width=100, height=44, corner_radius=8,
             fg_color=BTN_SECONDARY, hover_color=BTN_SECONDARY_HOVER, text_color=TEXT_PRIMARY,
             font=ctk.CTkFont(size=14), command=self._close_review,
-        ).grid(row=5, column=0, padx=(0, 8))
+        ).grid(row=7, column=0, padx=(0, 8))
         self.review_button = ctk.CTkButton(
             self.review, height=48, corner_radius=8, fg_color="#16A34A", hover_color="#15803D",
             font=ctk.CTkFont(size=15, weight="bold"),
             command=lambda: self._save_rows(plan, self._chosen_rows(plan)),
         )
-        self.review_button.grid(row=5, column=1, sticky="ew")
+        self.review_button.grid(row=7, column=1, sticky="ew")
         self._update_review_button(plan)
 
     def _chosen_rows(self, plan) -> list:
         return plan["new"] if self.skip_duplicates_var.get() else plan["new"] + plan["duplicates"]
 
     def _update_review_button(self, plan):
-        count = len(self._chosen_rows(plan))
+        from services.csv_import_service import missing_categories
+        rows = self._chosen_rows(plan)
+        count = len(rows)
         self.review_button.configure(text=t("import_btn", count), state="normal" if count else "disabled")
+
+        names = missing_categories(rows)
+        if names:
+            shown = ", ".join(names[:10]) + (" …" if len(names) > 10 else "")
+            self.new_categories_label.configure(text=t("import_new_categories", len(names), shown))
+            self.new_categories_label.grid()
+        else:
+            self.new_categories_label.grid_remove()
 
     def _close_review(self):
         self.review.destroy()
