@@ -5,13 +5,26 @@ Business logic for the Analytics page — balance, category breakdown, trends.
 
 from datetime import date, timedelta
 from calendar import monthrange
-from models.models import Transaction, Category, User
+from models.models import Budget, Transaction, Category, User
 from db.database import db
 
 # How expenses without a category look in the breakdown. Lighter than the grey
 # of the "Other" category, so the two can be told apart on the pie chart.
 UNCATEGORIZED_ICON  = "💳"
 UNCATEGORIZED_COLOR = "#94A3B8"
+
+
+def get_years_with_data(user: User) -> list[int]:
+    """
+    Years to choose from on the pages and for the PDF report, newest first:
+    every year with a transaction or a budget limit, and always the current one.
+    """
+    year  = Transaction.date.year
+    years = {row[0] for row in Transaction.select(year).where(Transaction.user == user).distinct().tuples()}
+    years |= {row[0] for row in
+              Budget.select(Budget.period_year).where(Budget.user == user).distinct().tuples()}
+    years.add(date.today().year)
+    return sorted(years, reverse=True)
 
 
 def get_balance(user: User) -> dict:

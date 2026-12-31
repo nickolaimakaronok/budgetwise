@@ -54,6 +54,9 @@ TRANSLATIONS = {
         "type_income":          "Income",
         "type_expense":         "Expense",
         "export_csv_title":     "Export transactions to CSV",
+        "export_pdf_title":     "Export PDF report",
+        "save_pdf":             "Save PDF",
+        "report_saved":         "Report saved to:\n{}",
         "shown_of": "Showing {} of {}",
         "load_more": "Show {} more",
 
@@ -128,6 +131,7 @@ TRANSLATIONS = {
         "highest_expense":      "Top expense",
         "month_comparison":     "📅 Month Comparison",
         "month_col":            "Month",
+        "year_col":             "Year",
         "change_vs_prev":       "vs prev",
         "average":              "Average",
 
@@ -301,6 +305,9 @@ TRANSLATIONS = {
         "type_income": "Доход",
         "type_expense": "Расход",
         "export_csv_title": "Экспорт транзакций в CSV",
+        "export_pdf_title":     "Экспорт отчёта в PDF",
+        "save_pdf":             "Сохранить PDF",
+        "report_saved":         "Отчёт сохранён:\n{}",
         "shown_of": "Показано {} из {}",
         "load_more": "Показать ещё {}",
 
@@ -375,6 +382,7 @@ TRANSLATIONS = {
         "highest_expense":      "Макс. расход",
         "month_comparison":     "📅 Сравнение месяцев",
         "month_col":            "Месяц",
+        "year_col":             "Год",
         "change_vs_prev":       "vs пред.",
         "average":              "Среднее",
 
@@ -548,6 +556,9 @@ TRANSLATIONS = {
         "type_income": "Einnahme",
         "type_expense": "Ausgabe",
         "export_csv_title": "Transaktionen als CSV exportieren",
+        "export_pdf_title":     "PDF-Bericht exportieren",
+        "save_pdf":             "PDF speichern",
+        "report_saved":         "Bericht gespeichert:\n{}",
         "shown_of":             "{} von {} angezeigt",
         "load_more":            "{} weitere anzeigen",
 
@@ -622,6 +633,7 @@ TRANSLATIONS = {
         "highest_expense":      "Höchste Ausgaben",
         "month_comparison":     "📅 Monatsvergleich",
         "month_col":            "Monat",
+        "year_col":             "Jahr",
         "change_vs_prev":       "vs Vormonat",
         "average":              "Durchschnitt",
 

@@ -15,7 +15,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from services.analytics_service import (
-    get_spending_by_category, get_daily_totals, get_month_summary
+    get_spending_by_category, get_daily_totals, get_month_summary, get_years_with_data
 )
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
@@ -90,10 +90,25 @@ class AnalyticsPage(ctk.CTkFrame):
             width=140, height=34, corner_radius=8,
             font=ctk.CTkFont(size=13),
             command=self._on_month_change,
-        ).grid(row=0, column=1, padx=32, pady=16, sticky="e")
+        ).grid(row=0, column=1, padx=(32, 8), pady=16, sticky="e")
+
+        self.year_var = ctk.StringVar(value=str(self.year))
+
+        ctk.CTkOptionMenu(
+            header,
+            values=[str(year) for year in get_years_with_data(self.user)],
+            variable=self.year_var,
+            width=90, height=34, corner_radius=8,
+            font=ctk.CTkFont(size=13),
+            command=self._on_year_change,
+        ).grid(row=0, column=2, padx=(0, 32), pady=16, sticky="e")
 
     def _on_month_change(self, value):
         self.month = months_list().index(value) + 1
+        self._refresh()
+
+    def _on_year_change(self, value):
+        self.year = int(value)
         self._refresh()
 
     def _build_body(self):

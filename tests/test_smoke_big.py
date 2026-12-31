@@ -196,6 +196,7 @@ def test_smoke_big(rec):
         _goals(app, rec)
         _analytics(app)
         _archived_category(app, user)
+        _past_year(app, rec, user)
         _settings(app, rec, user)
         _change_main_currency(app, rec)
         _visit_every_page(app)
@@ -495,17 +496,28 @@ def _export_and_import(app, rec, user):
     assert rec.infos[-1] == t("saved_to", count, rec.save_path)
 
     # ── PDF report ──
+    from ui.components.export_pdf_dialog import ExportPdfDialog
     rec.save_path = str(rec.tmp / "report.pdf")
     click(page, t("export_pdf"))
+    d = window(app, ExportPdfDialog)
+    today = date.today()
+    assert (d.month_var.get(), d.year_var.get()) == (months_list()[today.month - 1], str(today.year))
+    click(d, t("save_pdf"))
+    pump(app)
     assert os.path.getsize(rec.save_path) > 1000
+    assert rec.infos[-1] == t("report_saved", rec.save_path)
+    assert find(app, ExportPdfDialog) == []              # done → closed
 
-    # ── a PDF that can't be written: an error, not "saved" ──
+    # ── a PDF that can't be written: an error, not "saved"; the window stays open ──
     infos = len(rec.infos)
     rec.save_path = str(rec.tmp / "no_such_folder" / "report.pdf")
     click(page, t("export_pdf"))
+    d = window(app, ExportPdfDialog)
+    click(d, t("save_pdf"))
     rec.expected_errors += 1
     assert len(rec.errors) == rec.expected_errors and "no_such_folder" in rec.errors[-1]
     assert len(rec.infos) == infos
+    d.destroy()
 
     # ── import our own export back (Amount is column 3, Note column 4) ──
     rec.open_path = str(rec.tmp / "export.csv")
@@ -682,6 +694,61 @@ def _archived_category(app, user):
     delete_transaction(tx("Paint"))
     twin.delete_instance()
     old.delete_instance()
+
+
+def _past_year(app, rec, user):
+    """Data of an earlier year can be opened: analytics, budget limits, PDF report."""
+    import services.pdf_service as pdf_service
+    from services.budget_service import delete_budget, set_budget
+    from services.transaction_service import add_transaction, delete_transaction
+    from ui.components.export_pdf_dialog import ExportPdfDialog
+    cafe = tx("Coffee and cake").category
+    old_tx = add_transaction(user, "expense", 7700, category=cafe, tx_date=date(2024, 12, 15), note="Old")
+    old_limit = set_budget(user, cafe, 10000, 2024, 12)
+    december = months_list()[11]
+    years = [str(date.today().year), "2024"]
+
+    def year_menu(root):
+        [menu] = [m for m in find(root, ctk.CTkOptionMenu) if "2024" in m.cget("values")]
+        assert menu.cget("values") == years
+        return menu
+
+    app.nav_buttons["analytics"].invoke()
+    pump(app, 300)
+    page = app.current_frame
+    page._on_month_change(december)
+    year_menu(page)._dropdown_callback("2024")           # what picking 2024 in the menu does
+    pump(app, 300)
+    assert (page.year, page.month) == (2024, 12)
+    assert row_of(page, f"{cafe.icon}  {cafe.name}")
+    assert row_of(page, t("year_overview", 2024))
+
+    app.nav_buttons["budget"].invoke()
+    pump(app)
+    page = app.current_frame
+    page._on_month_change(december)
+    year_menu(page)._dropdown_callback("2024")
+    pump(app)
+    assert any("77" in w.cget("text") and "100" in w.cget("text") for w in find(page.body, ctk.CTkLabel))
+
+    app.nav_buttons["transactions"].invoke()
+    pump(app)
+    click(app.current_frame, t("export_pdf"))
+    d = window(app, ExportPdfDialog)
+    d.month_var.set(december)
+    year_menu(d)._dropdown_callback("2024")
+    asked, real = [], pdf_service.generate_monthly_report
+    pdf_service.generate_monthly_report = lambda u, y, m, path: (asked.append((y, m)), real(u, y, m, path))
+    try:
+        rec.save_path = str(rec.tmp / "december.pdf")
+        click(d, t("save_pdf"))
+    finally:
+        pdf_service.generate_monthly_report = real
+    pump(app)
+    assert asked == [(2024, 12)] and os.path.getsize(rec.save_path) > 1000
+
+    delete_budget(old_limit)
+    delete_transaction(old_tx)
 
 
 def _settings(app, rec, user):
