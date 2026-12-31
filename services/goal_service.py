@@ -8,6 +8,7 @@ UI never touches the database directly — it only calls functions from here.
 import logging
 from db.database import db
 from models.models import Goal
+from services.transaction_service import check_year
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,8 @@ def add_goal(user, name: str, target_cents: int,
         raise ValueError("Goal name cannot be empty")
     if target_cents <= 0:
         raise ValueError("Target amount must be greater than zero")
+    if deadline is not None:
+        check_year(deadline)
 
     with db:
         goal = Goal.create(

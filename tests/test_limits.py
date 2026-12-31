@@ -183,3 +183,59 @@ def test_missed_months_are_counted_before_they_are_created(user):
     assert ts.count_due_copies(user, 2027, 2) == 5
     assert ts.create_recurring_for_month(user, 2027, 2) == 5
     assert ts.count_due_copies(user, 2027, 2) == 0
+
+
+# ── Second audit ──
+
+HIDDEN = ["x;=1+1", "x\t=1+1", "a\n=1+1", 'x;"=1+1;y', "x; =1", "a;-5", "a;'=1", "a;b", "a - b", ";;=1;+2", "a\n'\n@x"]
+
+
+def test_formula_behind_a_semicolon_or_a_new_line(user, tmp_path):
+    """Excel with Russian or German settings splits the file at ";", not at ","."""
+    for note in HIDDEN:
+        tx = ts.add_transaction(user, "expense", 100, None, date(2026, 1, 1), note=note)
+    from services.tag_service import set_transaction_tags
+    set_transaction_tags(tx, user, ["x;=2+2"])
+    path = str(tmp_path / "out.csv")
+    export_transactions_csv(list(Transaction.select().order_by(Transaction.id)), path)
+
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        text = f.read()
+    for delimiter in (";", "\t", ","):
+        for row in csv.reader(text.splitlines(), delimiter=delimiter):
+            for cell in row:
+                assert not cell.strip(' "').startswith(("=", "+", "@")), (delimiter, cell)
+
+    plan = csv_import.prepare_own_import(User.create(name="B", currency="ILS"), path)
+    assert plan["errors"] == [] and [r["note"] for r in plan["new"]] == HIDDEN
+    assert plan["new"][-1]["tags"] == ["x;=2+2"]
+
+
+def test_escaping_can_always_be_undone():
+    import random
+    from services.csv_export_service import escape_formula, unescape_formula
+    rnd = random.Random(1)
+    for _ in range(20_000):
+        text = "".join(rnd.choice("=+-@';\t\n\r \"ab＝") for _ in range(rnd.randint(0, 9)))
+        assert unescape_formula(escape_formula(text)) == text
+
+
+@pytest.mark.parametrize("year", [1, 1969, 2101, 9999])
+def test_goal_deadline_with_an_impossible_year(user, year):
+    with pytest.raises(ValueError):
+        add_goal(user, "Bike", 1000, deadline=date(year, 1, 1))
+    assert add_goal(user, "Bike", 1000, deadline=date(2100, 1, 1)).deadline.year == 2100
+
+
+def test_currency_change_that_makes_amounts_too_big(user, monkeypatch):
+    from services import currency_service as cs
+    from utils.i18n import t
+    monkeypatch.setattr(cs, "_backup_before_change", lambda: None)
+    ts.add_transaction(user, "expense", 5)
+    ts.add_transaction(user, "expense", 10 ** 13)
+    add_transaction_in_currency(user, "expense", 10 ** 12, "EUR", "3.95")
+    with pytest.raises(ValueError) as error:
+        cs.change_main_currency(user, "USD", cs.MODE_CONVERT, "0.000000001")
+    assert str(error.value) == t("converted_too_big")
+    assert (user.currency, User.get().currency) == ("ILS", "ILS")
+    assert [tx.amount_cents for tx in Transaction.select().order_by(Transaction.id)] == [5, 10 ** 13, 395 * 10 ** 10]

@@ -297,12 +297,12 @@ def resolve_type(detected_type: str, sign_mode: str) -> str:
     return detected_type        # SIGN_SIGNED: minus → expense, otherwise income
 
 
-def count_swallowed_rows(row: list[str], delimiter: str, date_col: int, date_format: str) -> int:
+def count_swallowed_rows(row: list[str], delimiter: str, date_col: int, amount_col: int, date_format: str) -> int:
     """
     How many other transactions ended up inside this row. A quote that is never
     closed ('"Cafe Rose') makes the csv module read the next lines as one long
-    text. A real note may have several lines too, so only the lines that have a
-    date in the date column are counted.
+    text. A real note may have several lines too, even one that starts with a
+    date, so only the lines with a date AND an amount in their columns count.
     """
     found = 0
     for cell in row:
@@ -310,6 +310,7 @@ def count_swallowed_rows(row: list[str], delimiter: str, date_col: int, date_for
         for cells in csv.reader(lines, delimiter=delimiter):
             try:
                 parse_date_flexible(cells[date_col], date_format)
+                parse_amount(cells[amount_col])
                 found += 1
             except (ValueError, IndexError):
                 pass
@@ -388,7 +389,7 @@ def prepare_import(
                     skipped += 1
                     continue
 
-                swallowed = count_swallowed_rows(row, loaded["delimiter"], date_col, date_format)
+                swallowed = count_swallowed_rows(row, loaded["delimiter"], date_col, amount_col, date_format)
                 if swallowed:
                     raise ValueError(t("csv_open_quote", swallowed))
 
@@ -536,7 +537,7 @@ def _read_own_row(user: User, row: list[str]) -> Optional[dict]:
     check_year(tx_date)
 
     name, note = unescape_formula(cell["category"]), unescape_formula(cell["note"])
-    tags = tag_service.parse_tags_string(cell["tags"])
+    tags = tag_service.parse_tags_string(unescape_formula(cell["tags"]))
     for text, kind in [(name, "category"), (note, "note"), *((tag, "tag") for tag in tags)]:
         if len(text) > MAX_LENGTH[kind]:
             raise ValueError(f"The {kind} is longer than {MAX_LENGTH[kind]} characters")

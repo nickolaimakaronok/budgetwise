@@ -40,17 +40,23 @@ def is_own_header(headers: list[str]) -> bool:
 # a transaction may come from a stranger: a bank transfer has a description.
 # An apostrophe in front makes it plain text. A text that has such an apostrophe
 # itself gets one more, so removing one always gives the original back.
-_FORMULA = re.compile(r"'*[=+\-@\t\r\uff1d\uff0b\uff0d\uff20]")
+# Not only at the start: Excel with Russian or German settings splits the file
+# at ";", so "=1" in "x;=1" would become a cell of its own. A tab or a new line
+# can do the same.
+_CELL_START = r"((?:^|[;\t\r\n])[ \"]*)"
+_SIGN       = r"[=+\-@\uff1d\uff0b\uff0d\uff20]"
+_FORMULA    = re.compile(_CELL_START + rf"('*{_SIGN})")
+_ESCAPED    = re.compile(_CELL_START + rf"'('*{_SIGN})")
 
 
 def escape_formula(text: str) -> str:
-    """"=1+1" → "'=1+1"."""
-    return "'" + text if _FORMULA.match(text) else text
+    """"=1+1" → "'=1+1", "x;=1" → "x;'=1"."""
+    return _FORMULA.sub(r"\1'\2", text)
 
 
 def unescape_formula(text: str) -> str:
     """The opposite, for the import of our own file."""
-    return text[1:] if text.startswith("'") and _FORMULA.match(text) else text
+    return _ESCAPED.sub(r"\1\2", text)
 
 
 def _signed_text(cents: int, tx_type: str) -> str:
@@ -91,7 +97,7 @@ def export_transactions_csv(txs, filepath: str) -> int:
                 escape_formula(tx.category.name) if tx.category else t("uncategorized"),
                 signed_amount_text(tx),
                 escape_formula(tx.note),
-                " ".join(f"#{name}" for name in tag_names),
+                escape_formula(" ".join(f"#{name}" for name in tag_names)),
                 *paid,
             ])
     return len(txs)

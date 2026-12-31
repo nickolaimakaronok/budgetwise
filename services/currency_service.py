@@ -19,6 +19,8 @@ from typing import Optional
 from db.database import db
 from models.models import Budget, ExchangeRate, Goal, Transaction, User
 from services.transaction_service import add_transaction, update_transaction
+from utils.formatters import MAX_CENTS
+from utils.i18n import t
 
 _CODE = re.compile(r"[A-Z]{3}")
 
@@ -226,9 +228,17 @@ MODE_RELABEL = "relabel"   # amounts were already in the new currency — only t
 MODE_CONVERT = "convert"   # moving to another currency — everything is converted with one rate
 
 
+def _check_converted(cents: Decimal) -> None:
+    """A rate with a few zeros too many would make amounts the app can't save."""
+    if cents > MAX_CENTS:
+        raise ValueError(t("converted_too_big"))
+
+
 def _divide_cents(amount_cents: int, rate: Decimal) -> int:
     """Old main currency → new: amount / rate, half up. A positive amount never becomes 0."""
-    result = int((Decimal(amount_cents) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    exact = Decimal(amount_cents) / rate
+    _check_converted(exact)
+    result = int(exact.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     return max(result, 1) if amount_cents > 0 else result
 
 
@@ -340,6 +350,7 @@ def change_main_currency(user: User, new_currency: str, mode: str, rate=None) ->
                 # the error would grow with every switch (37.00 → 9.37 € → 37.01)
                 tx.exchange_rate = _cross_rate(Decimal(tx.exchange_rate), switch)
                 converted = convert_cents(tx.original_amount_cents, Decimal(tx.exchange_rate))
+                _check_converted(Decimal(converted))
                 tx.amount_cents = max(converted, 1)      # a purchase never becomes 0
             tx.save()
             counts["transactions"] += 1
