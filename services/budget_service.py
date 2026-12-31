@@ -3,10 +3,9 @@ services/budget_service.py
 Business logic for monthly budget limits.
 """
 
-from datetime import date
-from typing import Optional
 from models.models import Budget, Category, Transaction, User
 from db.database import db
+from services.period_service import month_range
 
 
 def set_budget(
@@ -71,8 +70,7 @@ def get_spending_by_category(user: User, year: int, month: int) -> dict[int, int
     Returns:
         { category_id: spent_cents, ... }
     """
-    date_from = date(year, month, 1)
-    date_to = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    date_from, date_to = month_range(user, year, month)
 
     txs = (
         Transaction
@@ -81,7 +79,7 @@ def get_spending_by_category(user: User, year: int, month: int) -> dict[int, int
             Transaction.user == user,
             Transaction.type == "expense",
             Transaction.date >= date_from,
-            Transaction.date < date_to,
+            Transaction.date <= date_to,
         )
     )
 

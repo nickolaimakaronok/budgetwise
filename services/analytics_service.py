@@ -4,9 +4,12 @@ Business logic for the Analytics page — balance, category breakdown, trends.
 """
 
 from datetime import date, timedelta
-from calendar import monthrange
+
+from peewee import fn
+
 from models.models import Budget, Transaction, Category, User
 from db.database import db
+from services.period_service import month_of, month_range
 
 # How expenses without a category look in the breakdown. Lighter than the grey
 # of the "Other" category, so the two can be told apart on the pie chart.
@@ -24,6 +27,11 @@ def get_years_with_data(user: User) -> list[int]:
     years |= {row[0] for row in
               Budget.select(Budget.period_year).where(Budget.user == user).distinct().tuples()}
     years.add(date.today().year)
+    # with a month that starts on the 10th, 5 January belongs to last year's December
+    years.add(month_of(user, date.today())[0])
+    first = Transaction.select(fn.MIN(Transaction.date)).where(Transaction.user == user).scalar()
+    if first:
+        years.add(month_of(user, first)[0])
     return sorted(years, reverse=True)
 
 
@@ -158,7 +166,8 @@ def get_daily_totals(
 
 def get_monthly_totals(user: User, year: int) -> list[dict]:
     """
-    Returns income and expense totals for each month of a year.
+    Returns income and expense totals for each month of a year, by the same
+    months as the budget (see services/period_service.py).
     Used for the year-overview bar chart.
     """
     txs = list(
@@ -166,8 +175,8 @@ def get_monthly_totals(user: User, year: int) -> list[dict]:
         .select()
         .where(
             Transaction.user == user,
-            Transaction.date >= date(year, 1, 1),
-            Transaction.date <= date(year, 12, 31),
+            Transaction.date >= month_range(user, year, 1)[0],
+            Transaction.date <= month_range(user, year, 12)[1],
         )
     )
 
@@ -176,7 +185,7 @@ def get_monthly_totals(user: User, year: int) -> list[dict]:
         for m in range(1, 13)
     }
     for tx in txs:
-        m = tx.date.month
+        _, m = month_of(user, tx.date)
         if tx.type == "income":
             by_month[m]["income_cents"] += tx.amount_cents
         else:
@@ -209,9 +218,7 @@ def get_month_summary(user: User, year: int, month: int) -> dict:
             "daily_avg_cents":  4833,
         }
     """
-    last_day  = monthrange(year, month)[1]
-    date_from = date(year, month, 1)
-    date_to   = date(year, month, last_day)
+    date_from, date_to = month_range(user, year, month)
 
     txs     = list(Transaction.select().where(
         Transaction.user == user,

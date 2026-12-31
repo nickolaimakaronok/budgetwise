@@ -238,6 +238,10 @@ TRANSLATIONS = {
 
         # ── Onboarding ────────────────────────────────────────────────────────
         "onboarding_subtitle":  "Your personal budget, fully offline.",
+        "have_old_data":        "I have data from version 1.x",
+        "old_data_failed":      "No data from version 1.x was taken over from this folder:\n{}{}\n\nNothing was changed.",
+        "old_data_choose":      "No data from version 1.x found here:\n{}{}\n\nDo you want to choose the folder yourself? It contains the file budget.db.",
+        "old_data_done":        "Your data from version 1.x has been moved. The old file was kept as a safety copy.",
         "choose_language":      "Choose your language",
         "change_later_settings":"You can always change this in Settings.",
         "next_step":            "Continue →",
@@ -497,6 +501,10 @@ TRANSLATIONS = {
 
         # ── Onboarding ────────────────────────────────────────────────────────
         "onboarding_subtitle":  "Личный бюджет. Полностью офлайн.",
+        "have_old_data":        "У меня есть данные из версии 1.x",
+        "old_data_failed":      "Не удалось взять данные версии 1.x из папки:\n{}{}\n\nНичего не изменено.",
+        "old_data_choose":      "Данные версии 1.x здесь не найдены:\n{}{}\n\nВыбрать папку самостоятельно? В ней лежит файл budget.db.",
+        "old_data_done":        "Данные из версии 1.x перенесены. Старый файл сохранён как запасная копия.",
         "choose_language":      "Выберите язык",
         "change_later_settings":"Вы всегда можете изменить это в Настройках.",
         "next_step":            "Далее →",
@@ -756,6 +764,10 @@ TRANSLATIONS = {
 
         # ── Onboarding ────────────────────────────────────────────────────────
         "onboarding_subtitle":  "Ihr persönliches Budget, komplett offline.",
+        "have_old_data":        "Ich habe Daten aus Version 1.x",
+        "old_data_failed":      "Aus diesem Ordner wurden keine Daten der Version 1.x übernommen:\n{}{}\n\nEs wurde nichts geändert.",
+        "old_data_choose":      "Hier wurden keine Daten der Version 1.x gefunden:\n{}{}\n\nMöchten Sie den Ordner selbst wählen? Er enthält die Datei budget.db.",
+        "old_data_done":        "Ihre Daten aus Version 1.x wurden übernommen. Die alte Datei bleibt als Sicherheitskopie erhalten.",
         "choose_language":      "Wählen Sie Ihre Sprache",
         "change_later_settings":"Sie können dies jederzeit in den Einstellungen ändern.",
         "next_step":            "Weiter →",

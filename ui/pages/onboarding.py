@@ -13,8 +13,12 @@ Usage in main.py:
     user = OnboardingWindow.run()   # blocks until user presses "Get Started"
 """
 
+from tkinter import filedialog, messagebox
+
 import customtkinter as ctk
+from services.legacy_import_service import NoLegacyData, import_legacy_data
 from utils.i18n import t, set_language
+from utils.platform_utils import legacy_data_dir
 from utils.currencies import CURRENCY_CODES, currency_label
 from utils.category_translations import update_system_category_translations
 
@@ -40,6 +44,11 @@ LANGUAGES = {
 # From the one list in utils/currencies.py
 CURRENCIES = CURRENCY_CODES
 CURRENCY_LABELS = {code: currency_label(code) for code in CURRENCY_CODES}
+
+
+def _reason(error: Exception) -> str:
+    """Technical details for the message; nothing if there simply is no old data."""
+    return "" if isinstance(error, NoLegacyData) else f"\n({error})"
 
 
 class OnboardingWindow(ctk.CTk):
@@ -175,7 +184,35 @@ class OnboardingWindow(ctk.CTk):
             fg_color=BTN_PRIMARY, hover_color=BTN_HOVER,
             font=ctk.CTkFont(size=15, weight="bold"),
             command=self._go_step_2,
-        ).grid(row=6, column=0, pady=(32, 40))
+        ).grid(row=6, column=0, pady=(24, 8))
+
+        ctk.CTkButton(
+            self.container, text=t("have_old_data"),
+            width=280, height=32, corner_radius=8,
+            fg_color="transparent", hover_color=BTN_BACK_H, text_color=TEXT_SECOND,
+            font=ctk.CTkFont(size=13),
+            command=self._use_old_data,
+        ).grid(row=7, column=0, pady=(0, 24))
+
+    def _use_old_data(self):
+        """Takes over the 1.x data: from the usual folder, else from one the user picks."""
+        folder = legacy_data_dir()
+        try:
+            import_legacy_data(folder)
+        except Exception as e:              # not there, or macOS was not allowed to look
+            if not messagebox.askyesno(t("have_old_data"), t("old_data_choose", folder, _reason(e)),
+                                       parent=self):
+                return
+            folder = filedialog.askdirectory(parent=self)
+            if not folder:
+                return
+            try:
+                import_legacy_data(folder)
+            except Exception as e:
+                messagebox.showerror(t("error"), t("old_data_failed", folder, _reason(e)), parent=self)
+                return
+        messagebox.showinfo("BudgetWise", t("old_data_done"), parent=self)
+        self.destroy()                      # no result: main.py finds the user in the database
 
     def _select_language(self, code: str):
         self.selected_lang = code
@@ -446,7 +483,8 @@ class OnboardingWindow(ctk.CTk):
 
         Returns:
             {"name": "Alex", "currency": "USD", "language": "en"}
-            or None if the user closed the window without finishing.
+            or None if the user closed the window without finishing, or took
+            over the data of version 1.x (then the user is in the database).
         """
         cls._result = None
         window = cls()

@@ -828,6 +828,25 @@ def _settings(app, rec, user):
     assert rec.infos[-1] == t("profile_saved")
     assert (User.get_by_id(user.id).name, User.get_by_id(user.id).month_start) == ("Nickolas", 10)
 
+    # the pages now show the month that starts on the 10th, with its dates
+    from services.period_service import month_of, month_range_text
+    year, month = month_of(user, date.today())
+    dates = month_range_text(user, year, month)
+    for name in ("dashboard", "analytics", "budget"):
+        app.nav_buttons[name].invoke()
+        pump(app, 300)
+        page = app.current_frame
+        assert any(dates in w.cget("text") for w in find(page, ctk.CTkLabel)), name
+        if name != "dashboard":
+            assert (page.year, page.month) == (year, month)
+            page._on_month_change(months_list()[month % 12])          # the next one in the menu
+            pump(app, 300)
+            assert any(month_range_text(user, year, month % 12 + 1) in w.cget("text")
+                       for w in find(page, ctk.CTkLabel)), name
+    app.nav_buttons["settings"].invoke()
+    pump(app)
+    page = app.current_frame
+
     # ── rates: change EUR in its row, add USD, delete it ──
     eur_row = row_of(page, "1 EUR =")
     type_in(find(eur_row, ctk.CTkEntry)[0], "4")
@@ -925,3 +944,45 @@ def _change_main_currency(app, rec):
     pump(app)
     assert User.get().currency == "ILS"
     assert tx("Salary").amount_cents == salary_before // 4          # numbers untouched
+
+def test_old_data_button(monkeypatch, tmp_path):
+    """First screen: "I have data from 1.x" → not found → pick the folder → done."""
+    from services.legacy_import_service import NoLegacyData
+    from ui.pages import onboarding
+
+    tried, questions, infos, errors = [], [], [], []
+
+    def fake_import(folder):
+        tried.append(folder)
+        if folder != "right":
+            raise NoLegacyData(folder)
+    monkeypatch.setattr(onboarding, "import_legacy_data", fake_import)
+    monkeypatch.setattr(onboarding, "legacy_data_dir", lambda: "standard")
+    monkeypatch.setattr(onboarding.OnboardingWindow, "_result", None)            # run() does it
+    monkeypatch.setattr(messagebox, "askyesno", lambda title, text, **kw: questions.append(text) or True)
+    monkeypatch.setattr(messagebox, "showinfo", lambda title, text, **kw: infos.append(text))
+    monkeypatch.setattr(messagebox, "showerror", lambda title, text, **kw: errors.append(text))
+    set_language("en")
+
+    win = onboarding.OnboardingWindow()
+    try:
+        win.update()
+        monkeypatch.setattr(filedialog, "askdirectory", lambda **kw: "")         # cancelled
+        click(win, t("have_old_data"))
+        assert tried == ["standard"] and "standard" in questions[0]
+        assert win.step == 1 and not infos and not errors
+
+        monkeypatch.setattr(filedialog, "askdirectory", lambda **kw: "wrong")
+        click(win, t("have_old_data"))
+        assert tried[1:] == ["standard", "wrong"] and "wrong" in errors[0]
+        assert win.winfo_exists()                                                # can still go on
+
+        monkeypatch.setattr(filedialog, "askdirectory", lambda **kw: "right")
+        click(win, t("have_old_data"))
+        assert infos == [t("old_data_done")]
+        assert onboarding.OnboardingWindow._result is None                       # main.py finds the user
+    finally:
+        try:
+            win.destroy()
+        except tkinter.TclError:
+            pass                                                                 # closed itself, as it should

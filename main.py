@@ -52,6 +52,11 @@ def _get_or_create_user() -> User | None:
     from ui.pages.onboarding import OnboardingWindow
     result = OnboardingWindow.run()
 
+    # "I have data from version 1.x": its user is in the database now
+    user = User.select().first()
+    if user is not None:
+        return user
+
     if result is None:
         # User closed the window without finishing
         logger.info("Onboarding cancelled by user")
