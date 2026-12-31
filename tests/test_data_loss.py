@@ -124,3 +124,12 @@ def test_copy_keeps_the_limits_already_set(user):
     assert {b.category.name: b.limit_cents for b in get_budgets(user, 2026, 12)} \
         == {"Food": 200000, "Taxi": 30000}
     assert copy_budgets_from_previous_month(user, 2026, 12) == 0
+
+
+# ── Second audit: a closed quote with a date inside ──
+
+@pytest.mark.parametrize("second_line", ["03.01.2026", "03.01.2026, Haifa", "03.01.2026,,"])
+def test_a_note_whose_second_line_starts_with_a_date_is_imported(user, tmp_path, second_line):
+    plan = _prepare(user, tmp_path, f'01.01.2026,-5,"Card purchase\n{second_line}"\n02.01.2026,-6,Milk\n')
+    assert plan["errors"] == []
+    assert [row["note"] for row in plan["new"]] == [f"Card purchase\n{second_line}", "Milk"]
