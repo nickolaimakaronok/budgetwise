@@ -21,7 +21,8 @@ def get_or_create_tag(user, name: str) -> Tag:
     if not clean:
         raise ValueError("Tag name cannot be empty")
 
-    with db:
+    # atomic, not "with db": it also works inside a bigger transaction (CSV import)
+    with Tag._meta.database.atomic():
         tag, created = Tag.get_or_create(
             user=user,
             name=clean,
@@ -56,7 +57,7 @@ def set_transaction_tags(transaction: Transaction, user, tag_names: list[str]) -
     Usage:
         set_transaction_tags(tx, user, ["vacation", "fun"])
     """
-    with db:
+    with Tag._meta.database.atomic():
         # Remove existing tags
         TransactionTag.delete().where(
             TransactionTag.transaction == transaction

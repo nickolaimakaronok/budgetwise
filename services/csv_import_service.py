@@ -16,11 +16,17 @@ from datetime import datetime, date
 from typing import Optional
 
 from models.models import Category, Transaction, User
+from utils.category_translations import CATEGORY_TRANSLATIONS, find_english_name
 from utils.currencies import CURRENCIES
 from utils.formatters import parse_money
+from utils.i18n import TRANSLATIONS
+from services import tag_service
+from services.csv_export_service import COLUMNS, COLUMNS_2_0, is_own_header
 from services.currency_service import (
-    add_transaction_in_currency, convert_cents, get_rate, normalize_currency_code, parse_rate,
+    add_transaction_in_currency, convert_cents, format_rate, get_rate, normalize_currency_code,
+    parse_rate,
 )
+from services.transaction_service import add_transaction
 from db.database import db
 
 logger = logging.getLogger(__name__)
@@ -130,11 +136,18 @@ def load_csv_text(filepath: str) -> dict:
         raw = f.read()
     encoding = detect_encoding(raw)
     text = raw.decode(encoding)
+
+    # our own export: the header says what the delimiter is, no need to guess
+    # (Excel may have saved the file again with semicolons)
+    for delimiter in (",", ";", "\t"):
+        if is_own_header(next(csv.reader(io.StringIO(text), delimiter=delimiter), [])):
+            return {"text": text, "encoding": encoding, "delimiter": delimiter, "own": True}
+
     try:
         delimiter = csv.Sniffer().sniff(text[:4096], delimiters=",;\t|").delimiter
     except csv.Error:
         delimiter = ","                    # e.g. a file with a single column
-    return {"text": text, "encoding": encoding, "delimiter": delimiter}
+    return {"text": text, "encoding": encoding, "delimiter": delimiter, "own": False}
 
 
 def read_csv_preview(filepath: str, max_rows: int = 5) -> dict:
@@ -148,6 +161,7 @@ def read_csv_preview(filepath: str, max_rows: int = 5) -> dict:
             "total_rows": 156,
             "encoding":   "utf-8-sig",
             "delimiter":  ",",
+            "own":        False,      # True: written by this app → prepare_own_import
         }
     """
     loaded = load_csv_text(filepath)
@@ -170,6 +184,7 @@ def read_csv_preview(filepath: str, max_rows: int = 5) -> dict:
         "total_rows": total,
         "encoding":   loaded["encoding"],
         "delimiter":  loaded["delimiter"],
+        "own":        loaded["own"],
     }
 
 
@@ -425,15 +440,143 @@ def _split_duplicates(user: User, rows: list[dict], currency: Optional[str]) -> 
     return new, duplicates
 
 
+# ── The app's own export ──────────────────────────────────────────────────────
+
+def _key_of(text: str, *keys: str) -> Optional[str]:
+    """Which of these i18n keys has this text, in any language: "Расход" → "type_expense"."""
+    for texts in TRANSLATIONS.values():
+        for key in keys:
+            if texts[key].lower() == text.lower():
+                return key
+    return None
+
+
+def _find_exact_category(user: User, name: str, tx_type: str) -> Optional[Category]:
+    """
+    The category with this name — the whole name, unlike find_category_by_name.
+    System categories are renamed with the language of the app, so their names
+    in the other languages count too. Archived ones as well: it is old data.
+    """
+    names = {name.lower()}
+    english = find_english_name(name)
+    system_names = names | {n.lower() for n in CATEGORY_TRANSLATIONS.get(english, {}).values()}
+    found = [
+        cat for cat in Category.select().where(
+            (Category.user == user) | (Category.user.is_null()), Category.type == tx_type)
+        if cat.name.lower() in (system_names if cat.user_id is None else names)
+    ]
+    # an active one first, then the user's own one
+    return min(found, key=lambda cat: (cat.is_archived, cat.user_id is None), default=None)
+
+
+def _read_own_row(user: User, row: list[str]) -> Optional[dict]:
+    """One line of our own export → a row for save_import(), None for an empty line."""
+    if all(cell.strip() == "" for cell in row):
+        return None
+    if len(row) < len(COLUMNS_2_0):
+        raise ValueError("The row is cut off")
+    cell = dict(zip(COLUMNS, [text.strip() for text in row] + [""] * len(COLUMNS)))
+
+    type_key = _key_of(cell["type"], "type_expense", "type_income")
+    if type_key is None:
+        raise ValueError(f"Unknown type: '{cell['type']}'")
+    tx_type = "expense" if type_key == "type_expense" else "income"
+
+    amount_cents, type_by_sign = parse_amount(cell["amount"])
+    if amount_cents == 0:
+        raise ValueError("The amount is zero")
+    if type_by_sign != tx_type:
+        raise ValueError(f"'{cell['type']}' does not fit the sign of '{cell['amount']}'")
+
+    currency = original = rate = None
+    if cell["currency"]:
+        currency = normalize_currency_code(cell["currency"])
+        original, _ = parse_amount(cell["original_amount"])
+        rate = format_rate(parse_rate(cell["exchange_rate"]))
+
+    name = cell["category"]
+    if _key_of(name, "uncategorized"):
+        name = ""
+    return {
+        "type":                  tx_type,
+        "amount_cents":          amount_cents,       # in the main currency
+        "category":              _find_exact_category(user, name, tx_type) if name else None,
+        "category_name":         name,
+        "tx_date":               parse_date_flexible(cell["date"], "%d.%m.%Y"),
+        "note":                  cell["note"],
+        "tags":                  tag_service.parse_tags_string(cell["tags"]),
+        "currency":              currency,
+        "original_amount_cents": original,
+        "exchange_rate":         rate,
+    }
+
+
+def prepare_own_import(user: User, filepath: str) -> dict:
+    """
+    prepare_import() for a file written by this app: nothing to choose, and the
+    category, tags and currency of every transaction are read too. Saves nothing.
+
+    Returns the same as prepare_import, plus:
+        "other_currency": True if the file seems to come from another main
+            currency. The file doesn't name it, but a purchase in ₪ is written
+            as a foreign one only if the main currency was not ₪.
+    """
+    loaded = load_csv_text(filepath)
+    rows, errors = [], []
+    skipped = 0
+    # newline="": a note may contain line breaks
+    reader = csv.reader(io.StringIO(loaded["text"], newline=""), delimiter=loaded["delimiter"])
+    next(reader, None)
+    for row_num, cells in enumerate(reader, start=2):
+        try:
+            row = _read_own_row(user, cells)
+        except Exception as e:
+            errors.append(f"Row {row_num}: {e}")
+            continue
+        if row is None:
+            skipped += 1
+        else:
+            rows.append(row)
+
+    new, duplicates = _split_duplicates(user, rows, None)
+    return {
+        "new": new, "duplicates": duplicates, "skipped": skipped, "errors": errors,
+        "other_currency": any(row["currency"] == user.currency for row in rows),
+    }
+
+
+def missing_categories(rows: list[dict]) -> list[str]:
+    """Names of the categories save_import() will create for these rows."""
+    return sorted({row["category_name"] for row in rows
+                   if row.get("category_name") and row["category"] is None})
+
+
+def _save_own_row(user: User, row: dict) -> None:
+    row = dict(row)
+    name, tags = row.pop("category_name"), row.pop("tags")
+    if name and row["category"] is None:
+        # looked up again: a row before this one may have created it
+        row["category"] = (_find_exact_category(user, name, row["type"])
+                           or Category.create(user=user, name=name, type=row["type"]))
+    # not add_transaction_in_currency: that converts, and the file has the exact
+    # amount — after a change of the main currency they can differ by a cent
+    tx = add_transaction(user, **row)
+    if tags:
+        tag_service.set_transaction_tags(tx, user, tags)
+
+
 def save_import(user: User, rows: list[dict]) -> int:
     """
-    Saves rows from prepare_import() in one database transaction: all or none.
-    Returns how many were saved.
+    Saves rows from prepare_import() or prepare_own_import() in one database
+    transaction: all or none. Returns how many were saved.
     """
     with Transaction._meta.database.atomic():
         for row in rows:
-            # main currency: saved as is; another one: converted with the rate
-            add_transaction_in_currency(user, **row)
+            if "tags" in row:                        # from our own export
+                _save_own_row(user, row)
+            else:
+                # main currency: saved as is; another one: converted with the rate
+                add_transaction_in_currency(user, **row)
     logger.info(f"CSV import: {len(rows)} saved")
     return len(rows)
 

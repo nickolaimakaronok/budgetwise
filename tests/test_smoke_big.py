@@ -543,6 +543,29 @@ def _export_and_import(app, rec, user):
     assert rec.infos[-1] == t("import_result", count, 0, 0)
     assert Transaction.select().count() == 2 * count
 
+    # the file was recognised: the copies have the category, tags and currency too
+    from services.tag_service import get_tag_names_by_transaction
+    tags = get_tag_names_by_transaction(user)
+    copies = {}
+    for row in Transaction.select():
+        key = (row.date, row.type, row.amount_cents, row.note, row.category_id, row.currency,
+               row.original_amount_cents, row.exchange_rate, tuple(tags.get(row.id, [])))
+        copies[key] = copies.get(key, 0) + 1
+    assert all(n % 2 == 0 for n in copies.values())
+    assert any(key[8] for key in copies)                 # there were tags to lose
+
+    # ── the tick can be removed: then the columns are picked by hand, as for a bank file ──
+    rec.open_path = str(rec.tmp / "export.csv")
+    click(app.current_frame, t("import_csv"))
+    d = window(app, ImportCSVDialog)
+    click(d, t("choose_file"))
+    pump(app)
+    assert d.own_file_var.get()
+    assert {menu.cget("state") for menu in d.mapping_inputs} == {"disabled"}
+    find(d, ctk.CTkCheckBox)[0].toggle()
+    assert {menu.cget("state") for menu in d.mapping_inputs} == {"normal"}
+    d.destroy()
+
     # ── a file with a totals row: Back keeps the choices, then the good rows are saved ──
     totals = rec.tmp / "totals.csv"
     totals.write_text("Date,Amount,Description\n04.11.2026,-9.00,Kiosk\nTotal,-9.00,\n", encoding="utf-8")
