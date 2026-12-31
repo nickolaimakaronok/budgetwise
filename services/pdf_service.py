@@ -22,12 +22,12 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer,
-    Table, TableStyle, HRFlowable, Image,
+    Table, TableStyle, HRFlowable, Image, CondPageBreak,
 )
 
 from services.analytics_service import get_spending_by_category, get_month_summary
 from services.transaction_service import get_transactions
-from utils.draw_text import BOLD_FILE, FONT_FILE, drawable
+from utils.draw_text import BOLD_FILE, FONT_FILE, drawable, slice_label
 from utils.formatters import format_money_short, format_date, set_currency
 
 
@@ -83,7 +83,7 @@ def _pie_chart_image(categories) -> Image | None:
     fig, ax = plt.subplots(figsize=(5, 3), facecolor="white")
     wedges, _, autotexts = ax.pie(
         sizes, labels=None, colors=clrs,
-        autopct="%1.0f%%", startangle=90,
+        autopct=slice_label, startangle=90,
         pctdistance=0.75,
         wedgeprops={"width": 0.6, "edgecolor": "white", "linewidth": 2},
     )
@@ -226,6 +226,9 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
 
     # ── Transactions ──────────────────────────────────────────────────────────
     if txs:
+        # a new page if there is no room for the heading and the first rows:
+        # otherwise the heading stays alone at the bottom
+        story.append(CondPageBreak(4.5 * cm))
         story.append(hr())
         story.append(Paragraph("All Transactions", section_s))
 

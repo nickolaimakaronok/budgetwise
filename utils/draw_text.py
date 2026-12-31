@@ -39,3 +39,12 @@ def drawable(text: str, fits=None) -> str:
             text = text[:-1]
         text = text.rstrip() + "…"
     return get_display(text)      # last: cutting must remove the END of a Hebrew text
+
+
+def slice_label(percent: float) -> str:
+    """
+    The text on a slice of a pie chart (matplotlib's autopct). Nothing under 4%:
+    such slices are thinner than the text, and the labels would overlap. The
+    table next to the chart has every percentage.
+    """
+    return f"{percent:.0f}%" if percent >= 4 else ""

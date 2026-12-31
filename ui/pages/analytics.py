@@ -17,7 +17,7 @@ from matplotlib.figure import Figure
 from services.analytics_service import (
     get_spending_by_category, get_daily_totals, get_month_summary, get_years_with_data
 )
-from utils.draw_text import drawable
+from utils.draw_text import drawable, slice_label
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
 
@@ -68,7 +68,7 @@ def _pie_figure(categories) -> Figure:
     ax.set_facecolor(bg)
     wedges, texts, autotexts = ax.pie(
         sizes, labels=None, colors=colors,
-        autopct="%1.0f%%", startangle=90,
+        autopct=slice_label, startangle=90,
         pctdistance=0.75,
         wedgeprops={"width": 0.6, "edgecolor": bg, "linewidth": 2},
     )
