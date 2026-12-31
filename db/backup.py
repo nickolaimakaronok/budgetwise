@@ -15,6 +15,8 @@ import os
 import sqlite3
 from datetime import datetime
 
+from utils.platform_utils import make_private
+
 logger = logging.getLogger(__name__)
 
 AUTO_PREFIX   = "auto_backup_"
@@ -48,15 +50,21 @@ def create_backup(db_path: str, backup_dir: str | None = None,
 
     backup_dir = backup_dir or default_backup_dir(db_path)
     os.makedirs(backup_dir, exist_ok=True)
+    make_private(backup_dir)
     backup_path = _unique_path(backup_dir, prefix)
 
     src = sqlite3.connect(db_path)
     dst = sqlite3.connect(backup_path)
+    done = False
     try:
         src.backup(dst)
+        done = True
     finally:
         dst.close()
         src.close()
+        if not done:                       # a half-made file must not look like a backup
+            os.remove(backup_path)
+    make_private(backup_path)
 
     logger.info(f"Backup saved: {backup_path}")
     return backup_path

@@ -148,6 +148,10 @@ The result is `dist/BudgetWise.app` on macOS and `dist/BudgetWise/BudgetWise.exe
 The folder contains `budget.db`, the `backups/` folder and `budgetwise.log`. The exact path is shown in **Settings**, and **Open Backup Folder** opens the backups inside it.
 To keep the data somewhere else, set the `BUDGETWISE_DATA_DIR` environment variable.
 
+The database is **not encrypted**. On macOS and Linux only your user account can open it, but any program you run can. If that matters to you, turn on disk encryption (FileVault, BitLocker). The log has no names, notes or amounts.
+
+If the database is lost or damaged, BudgetWise offers the newest good backup when it starts. To go back to an older one, use **Settings → Restore from backup**.
+
 > **Upgrading from 1.x (running from source):** data in `~/Documents/BudgetWise` is moved automatically on the first start. The old database stays there as `budget.db.moved`.
 
 ---
