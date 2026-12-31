@@ -28,7 +28,7 @@ No linter is configured. CI runs the tests on Ubuntu, macOS and Windows with Pyt
 
 `ui/` → `services/` → `models/` (Peewee) → `db/`. Business logic belongs in `services/`, which must stay testable without a window. The exceptions in `ui/pages/` are known debt: pages query `Category` for drop-downs, and `ui/pages/settings.py` saves the user profile and categories directly. New UI code must go through `services/`.
 
-Startup (`main.py`): move legacy data → backup → migrations → seed categories → onboarding if there is no `User` → set global language and currency → generate recurring transactions → notification thread → `ui.app.App`. `App.show_page()` destroys the current page and builds a new one, so pages reload their data on every visit.
+Startup (`main.py`): offer a backup if the database is lost or damaged (`services/restore_service.py`) → move legacy data → backup → migrations → seed categories → onboarding if there is no `User` → set global language and currency → generate recurring transactions → notification thread → `ui.app.App`. `App.show_page()` destroys the current page and builds a new one, so pages reload their data on every visit.
 
 The current language (`utils/i18n.py`) and main currency (`utils/formatters.py`) are module-level globals. When `user.language` or `user.currency` changes, `set_language` / `set_currency` must be called too.
 
@@ -64,6 +64,10 @@ A month starts on `user.month_start` (1–28) and is named after the calendar mo
 - System categories (`user=NULL`) are renamed in the database when the language changes, so don't look them up by English name. A new one also needs an entry in `utils/category_translations.py`.
 - Modules imported dynamically must be listed in `hiddenimports` in `BudgetWise.spec`, or only the packaged app will crash.
 - Network access goes only through `_http_get` in `services/rates_online.py`; tests monkeypatch it.
+- The log may be sent to somebody for help: log ids, never names, notes or amounts.
+- Text of the user goes into a CSV through `escape_formula` and comes back through `unescape_formula` (`services/csv_export_service.py`).
+- Drop-down lists of categories are built with `category_labels()`: names may repeat.
+- Errors nobody expected are shown by `ui/error_window.py`; a new main window needs its `report_callback_exception`.
 - Background threads never touch Tk widgets. Hand results to the main thread, e.g. a queue polled with `after()`.
 
 ## Tests

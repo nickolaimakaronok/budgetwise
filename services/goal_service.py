@@ -59,8 +59,8 @@ def get_goal_deadline_info(goal) -> dict:
         needed_per_month = remaining  # pay it all now
 
     logger.debug(
-        f"Goal '{goal.name}' deadline: {days_left} days left, "
-        f"need {needed_per_month} cents/month"
+        f"Goal {goal.id} deadline: {days_left} days left, "
+        f"{'overdue' if is_overdue else 'on time'}"
     )
 
     return {
@@ -88,7 +88,7 @@ def add_goal(user, name: str, target_cents: int,
             icon         = icon,
             deadline     = deadline,
         )
-    logger.info(f"Created goal '{name}' with target {target_cents} cents")
+    logger.info(f"Created goal {goal.id}")
     return goal
 
 
@@ -104,13 +104,14 @@ def contribute_to_goal(goal: Goal, amount_cents: int) -> Goal:
         raise ValueError("Contribution amount must be greater than zero")
 
     with db:
-        goal.current_cents += amount_cents
+        # from the database, not from the object: another window may have added something
+        goal.current_cents = Goal.get_by_id(goal.id).current_cents + amount_cents
         if goal.current_cents >= goal.target_cents:
             goal.status = "completed"
-            logger.info(f"Goal '{goal.name}' completed!")
+            logger.info(f"Goal {goal.id} completed!")
         goal.save()
 
-    logger.debug(f"Contributed {amount_cents} cents to goal '{goal.name}'")
+    logger.debug(f"Contributed to goal {goal.id}")
     return goal
 
 
@@ -125,7 +126,7 @@ def archive_goal(goal: Goal) -> Goal:
     with db:
         goal.status = "archived"
         goal.save()
-    logger.info(f"Archived goal '{goal.name}'")
+    logger.info(f"Archived goal {goal.id}")
     return goal
 
 

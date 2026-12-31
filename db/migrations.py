@@ -9,8 +9,8 @@ import sys
 from datetime import date
 from db.database import db
 from db.backup import create_auto_backup
-from db.data_move import move_legacy_data
-from utils.platform_utils import DATA_DIR_ENV, app_data_dir, legacy_data_dir
+from db.data_move import database_state, move_legacy_data
+from utils.platform_utils import DATA_DIR_ENV, app_data_dir, legacy_data_dir, make_private
 
 
 from models.models import ALL_MODELS, Category, Transaction
@@ -63,8 +63,15 @@ def move_old_data_folder():
 
 
 def backup_db():
-    """Backs up the DB before migrations: includes WAL data, removes old auto backups."""
+    """
+    Backs up the DB before migrations: includes WAL data, removes old auto backups.
+    Not an empty or damaged one: a few starts would push the good backups out.
+    """
     from db.database import DB_PATH
+    state = database_state(DB_PATH)
+    if state != "ok":
+        logger.warning(f"No backup made: the database is {state}")
+        return
     create_auto_backup(DB_PATH)
 
 def create_tables():
@@ -179,6 +186,13 @@ def _migrate_recurring_series() -> int:
     return relinked
 
 
+def _hide_from_others():
+    """Only the owner may read the database: it is not encrypted."""
+    from db.database import DB_PATH
+    for suffix in ("", "-wal", "-shm"):
+        make_private(DB_PATH + suffix)
+
+
 def run():
     move_old_data_folder()          # FIRST — the backup and everything else use the new place
     backup_db()
@@ -188,6 +202,7 @@ def run():
     with db:
         _apply_data_migrations()
     seed_categories()
+    _hide_from_others()
     logger.info("🚀 Database is ready")
 
 

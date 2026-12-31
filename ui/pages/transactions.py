@@ -9,8 +9,9 @@ from tkinter import messagebox, filedialog
 from services.transaction_service import (
     filter_transactions, delete_transaction,
     set_recurring, is_series_active, create_recurring_for_month,
+    count_recurring_copies, check_year, MIN_YEAR, MAX_YEAR,
 )
-from services.category_service import get_active_categories
+from services.category_service import category_labels, get_active_categories
 from services.tag_service import (
     get_all_tags, get_transaction_tags, set_transaction_tags,
     parse_tags_string, format_tags_edit,
@@ -170,8 +171,7 @@ class TransactionsPage(ctk.CTkFrame):
         ).order_by(Category.name))
 
         self.cat_options = {t("all_categories"): None}
-        for c in categories:
-            self.cat_options[f"{c.icon} {c.name}"] = c
+        self.cat_options.update(category_labels(categories))
 
         self.cat_var = ctk.StringVar(value=t("all_categories"))
         ctk.CTkOptionMenu(
@@ -525,6 +525,20 @@ class TransactionsPage(ctk.CTkFrame):
             self._load_rows()
 
 
+# A new monthly series that adds more copies than this at once is confirmed first
+COPIES_WITHOUT_ASKING = 12
+
+
+def _year_is_fine(tx_date) -> bool:
+    """False after a message if the year is an obvious typo (0202, 9999)."""
+    try:
+        check_year(tx_date)
+        return True
+    except ValueError:
+        messagebox.showerror(t("error"), t("check_year", MIN_YEAR, MAX_YEAR))
+        return False
+
+
 # ── Add Transaction Dialog ────────────────────────────────────────────────────
 
 class AddTransactionDialog(ctk.CTkToplevel):
@@ -574,7 +588,7 @@ class AddTransactionDialog(ctk.CTkToplevel):
         # "No category" comes first, as in the Edit window, but the first real
         # category is preselected: most new transactions should have one
         self.cat_map = {t("uncategorized"): None}
-        self.cat_map.update({f"{c.icon} {c.name}": c for c in categories})
+        self.cat_map.update(category_labels(categories))
         default_key = next((key for key, cat in self.cat_map.items() if cat is not None),
                            t("uncategorized"))
         self.cat_var = ctk.StringVar(value=default_key)
@@ -648,6 +662,14 @@ class AddTransactionDialog(ctk.CTkToplevel):
         except ValueError:
             messagebox.showerror(t("error"), t("invalid_date"))
             return
+        if not _year_is_fine(tx_date):
+            return
+
+        if self.recurring_var.get():
+            copies = count_recurring_copies(tx_date, date.today())
+            if copies > COPIES_WITHOUT_ASKING and not messagebox.askyesno(
+                    t("recurring"), t("many_copies", copies, format_date(tx_date)), parent=self):
+                return                       # the window stays open: the date can be corrected
 
         category = self.cat_map.get(self.cat_var.get())
 
@@ -731,15 +753,12 @@ class EditTransactionDialog(ctk.CTkToplevel):
         categories = get_active_categories(self.user)
         # "No category" comes first and is preselected when the transaction has none
         # (e.g. after a CSV import) — saving must not assign a category nobody picked
+        if self.tx.category and self.tx.category not in categories:
+            categories.append(self.tx.category)          # its own category stays even if archived
         self.cat_map = {t("uncategorized"): None}
-        self.cat_map.update({f"{c.icon} {c.name}": c for c in categories})
-
-        current_cat_key = t("uncategorized")
-        if self.tx.category:
-            # Its own category stays even if archived. Written last, so a new
-            # category with the same icon and name can't take its place
-            current_cat_key = f"{self.tx.category.icon} {self.tx.category.name}"
-            self.cat_map[current_cat_key] = self.tx.category
+        self.cat_map.update(category_labels(categories, own=self.tx.category))
+        # looked up by the category, not by the text: another one may have the same name
+        current_cat_key = next(key for key, cat in self.cat_map.items() if cat == self.tx.category)
 
         self.cat_var = ctk.StringVar(value=current_cat_key)
         ctk.CTkOptionMenu(
@@ -807,6 +826,9 @@ class EditTransactionDialog(ctk.CTkToplevel):
             tx_date = parse_date(self.date_entry.get())
         except ValueError:
             messagebox.showerror(t("error"), t("invalid_date"))
+            return
+        # an old wrong date is not in the way of editing the rest
+        if tx_date != self.tx.date and not _year_is_fine(tx_date):
             return
 
         currency, rate_text = self.amount_field.currency_and_rate()

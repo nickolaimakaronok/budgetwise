@@ -28,7 +28,7 @@ def get_or_create_tag(user, name: str) -> Tag:
             name=clean,
         )
     if created:
-        logger.info(f"Created tag '{clean}'")
+        logger.info(f"Created tag {tag.id}")
     return tag
 
 
@@ -46,7 +46,7 @@ def delete_tag(tag: Tag) -> None:
     with db:
         TransactionTag.delete().where(TransactionTag.tag == tag).execute()
         tag.delete_instance()
-    logger.info(f"Deleted tag '{tag.name}'")
+    logger.info(f"Deleted tag {tag.id}")
 
 
 def set_transaction_tags(transaction: Transaction, user, tag_names: list[str]) -> list[Tag]:

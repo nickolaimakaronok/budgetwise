@@ -185,7 +185,7 @@ def _send_notification(cat_name: str, status: str, pct: float, row: dict) -> boo
         )
 
     if show_notification(title, message):
-        logger.info(f"Notification sent: {title}")
+        logger.info(f"Notification sent: {status}")
         return True
     return False
 

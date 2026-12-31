@@ -11,7 +11,7 @@ from services.budget_service import (
     get_budget_status, set_budget, delete_budget,
     copy_budgets_from_previous_month
 )
-from services.category_service import get_active_categories
+from services.category_service import category_labels, get_active_categories
 from services.period_service import month_of, month_range_text
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
@@ -246,7 +246,7 @@ class SetLimitDialog(ctk.CTkToplevel):
 
         categories = get_active_categories(self.user, type="expense")
 
-        self.cat_map = {f"{c.icon} {c.name}": c for c in categories}
+        self.cat_map = category_labels(categories)
         self.cat_var = ctk.StringVar(value=list(self.cat_map.keys())[0])
 
         ctk.CTkOptionMenu(

@@ -61,7 +61,41 @@ def _is_empty_database(path: str) -> bool:
         con.close()
 
 
-def _copy_and_check(src_path: str, dst_path: str) -> None:
+def check_database(con: sqlite3.Connection) -> None:
+    """
+    Raises sqlite3.DatabaseError if the file is damaged or has programs in it.
+    BudgetWise never makes triggers or views; in a file from somebody else a
+    trigger would run on every save and could delete everything.
+    """
+    check = con.execute("PRAGMA quick_check(1)").fetchone()[0]
+    if check != "ok":
+        raise sqlite3.DatabaseError(f"The database is damaged: {check}")
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view')").fetchone():
+        raise sqlite3.DatabaseError("The database has triggers or views, so it was not made by BudgetWise")
+
+
+def database_state(path: str) -> str:
+    """
+    "ok"      — there is a user in it
+    "empty"   — no file, or nobody has used it yet
+    "damaged" — SQLite can't read it
+    """
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return "empty"
+    con = sqlite3.connect(path)
+    try:
+        if con.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+            return "damaged"
+    except sqlite3.OperationalError:
+        return "ok"                        # busy or no access: says nothing about the data
+    except sqlite3.DatabaseError:
+        return "damaged"
+    finally:
+        con.close()
+    return "ok" if _has_user(path) else "empty"
+
+
+def copy_and_check(src_path: str, dst_path: str) -> None:
     """Copies the database and raises if the copy is not identical in content."""
     src = sqlite3.connect(src_path)
     dst = sqlite3.connect(dst_path)
@@ -126,7 +160,7 @@ def move_legacy_data(old_dir: str, new_dir: str) -> bool:
             os.remove(new_db + suffix)
     part = new_db + ".part"
     try:
-        _copy_and_check(old_db, part)
+        copy_and_check(old_db, part)
     except Exception:
         if os.path.exists(part):
             os.remove(part)
@@ -160,7 +194,7 @@ def _has_user(path: str) -> bool:
         con.close()
 
 
-def _rename_database(src: str, dst: str) -> None:
+def rename_database(src: str, dst: str) -> None:
     """Renames a closed database together with its WAL files; dst is replaced."""
     for suffix in ("", "-wal", "-shm"):
         if os.path.exists(dst + suffix):
@@ -185,15 +219,20 @@ def replace_fresh_database(old_dir: str, new_dir: str, upgrade) -> None:
         raise NoLegacyData(old_dir)
 
     try:
-        _copy_and_check(old_db, part)
+        copy_and_check(old_db, part)
         if not _has_user(part):
             raise NoLegacyData(old_dir)
-        _rename_database(new_db, fresh)
+        con = sqlite3.connect(part)
+        try:
+            check_database(con)
+        finally:
+            con.close()
+        rename_database(new_db, fresh)
         try:
             os.replace(part, new_db)
             upgrade()
         except BaseException:
-            _rename_database(fresh, new_db)
+            rename_database(fresh, new_db)
             raise
     finally:
         if os.path.exists(part):

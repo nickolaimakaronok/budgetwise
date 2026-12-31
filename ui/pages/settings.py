@@ -3,9 +3,11 @@ ui/pages/settings.py
 Settings page — currency, appearance, language, categories, backup.
 """
 
-import customtkinter as ctk
+import logging
 import os
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
 from db.database import db, DB_PATH
 from db.backup import create_backup, default_backup_dir
 from models.models import Category, User
@@ -14,9 +16,12 @@ from utils.currencies import CURRENCY_CODES, currency_symbol
 from services.currency_service import (
     delete_rate, get_rates, normalize_currency_code, parse_rate, set_rate,
 )
+from services.restore_service import NotABackup, read_backup, restore_backup
 from services.user_service import set_theme
 from utils.platform_utils import open_path, is_mac
 from utils.i18n import t, set_language, get_language
+
+logger = logging.getLogger(__name__)
 
 # ── Theme colors — (light, dark) tuples ──────────────────────────────────────
 BG_PAGE        = ("#F8FAFC", "#1A1A2E")
@@ -400,6 +405,15 @@ class SettingsPage(ctk.CTkFrame):
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         ctk.CTkButton(
+            btn_row, text=t("restore_backup"),
+            height=40, corner_radius=8,
+            fg_color=BTN_SECONDARY, hover_color=BTN_SECONDARY_HOVER,
+            text_color=TEXT_PRIMARY,
+            font=ctk.CTkFont(size=13),
+            command=self._restore,
+        ).grid(row=1, column=0, columnspan=2, pady=(12, 0), sticky="ew")
+
+        ctk.CTkButton(
             btn_row, text=t("backup_db"),
             height=40, corner_radius=8,
             fg_color=BTN_SECONDARY, hover_color=BTN_SECONDARY_HOVER,
@@ -434,6 +448,32 @@ class SettingsPage(ctk.CTkFrame):
             messagebox.showerror(t("error"), str(e))
             return
         messagebox.showinfo(t("backup_db"), t("backup_saved").format(backup_path))
+
+    def _restore(self):
+        path = filedialog.askopenfilename(
+            initialdir=default_backup_dir(DB_PATH), title=t("restore_backup"),
+            filetypes=[("BudgetWise", "*.db")],
+        )
+        if not path:
+            return
+        try:
+            backup = read_backup(path)
+        except NotABackup as e:
+            messagebox.showerror(t("error"), t("restore_bad_file", e))
+            return
+        if not messagebox.askyesno(t("restore_backup"), t(
+                "restore_question", backup.made.strftime("%d.%m.%Y %H:%M"), backup.transactions)):
+            return
+        try:
+            restore_backup(path)
+        except Exception as e:                  # the data from before is back in place
+            logger.exception("Could not restore a backup")
+            messagebox.showerror(t("error"), t("restore_failed", e))
+            return
+        messagebox.showinfo(t("restore_backup"), t("restore_done"))
+        # The profile, language and currency are loaded at startup, so start again.
+        # after(): the button that was pressed has to finish first
+        self.app.after(50, self.app.destroy)
 
     def _open_backup_folder(self):
         backup_dir = default_backup_dir(DB_PATH)

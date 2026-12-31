@@ -15,6 +15,8 @@ Usage in main.py:
 
 from tkinter import filedialog, messagebox
 
+from ui.error_window import report_error
+
 import customtkinter as ctk
 from services.legacy_import_service import NoLegacyData, import_legacy_data
 from utils.i18n import t, set_language
@@ -91,6 +93,9 @@ class OnboardingWindow(ctk.CTk):
         self.container.grid_rowconfigure(1, weight=1)
 
         self._render_step()
+
+    def report_callback_exception(self, exc_type, exc, tb):
+        report_error(exc_type, exc, tb)
 
     # ── Rendering ─────────────────────────────────────────────────────────────
 

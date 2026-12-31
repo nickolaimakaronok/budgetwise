@@ -137,6 +137,7 @@ def get_budget_status(user: User, year: int, month: int) -> list[dict]:
 def copy_budgets_from_previous_month(user: User, year: int, month: int) -> int:
     """
     Copies budget limits from the previous month into the current month.
+    A limit that is set in the current month already is kept as it is.
     Returns the number of budgets copied.
 
     Usage:
@@ -145,8 +146,9 @@ def copy_budgets_from_previous_month(user: User, year: int, month: int) -> int:
     """
     prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
 
-    prev_budgets = get_budgets(user, prev_year, prev_month)
-    for b in prev_budgets:
+    already_set = {b.category_id for b in get_budgets(user, year, month)}
+    to_copy = [b for b in get_budgets(user, prev_year, prev_month) if b.category_id not in already_set]
+    for b in to_copy:
         set_budget(user, b.category, b.limit_cents, year, month)
 
-    return len(prev_budgets)
+    return len(to_copy)

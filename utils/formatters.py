@@ -58,6 +58,10 @@ _WITH_THOUSANDS = re.compile(
 _PLAIN = re.compile(rf"[+-]?(?:\d+(?:[.,]{_CENTS}?)?|0*[.,]\d+)")
 
 
+# A trillion. More is a typo or a card number, and at some point SQLite can't save it
+MAX_CENTS = 10 ** 14
+
+
 def parse_money(text: str) -> int:
     """
     Parses an amount — typed by the user or from a bank CSV — into cents.
@@ -82,9 +86,12 @@ def parse_money(text: str) -> int:
 
     try:
         cents = Decimal(cleaned.replace(",", ".")) * 100
-        return int(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        cents = int(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     except InvalidOperation:             # more digits than Decimal can keep exactly
         raise ValueError(f"Invalid amount format: '{text}'")
+    if abs(cents) > MAX_CENTS:
+        raise ValueError(f"The amount is too big: '{text}'")
+    return cents
 
 
 def format_date(d: date, fmt: str = "%d.%m.%Y") -> str:

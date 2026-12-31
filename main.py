@@ -24,8 +24,10 @@ logger = logging.getLogger(__name__)
 from db.database import db
 from db.migrations import run as run_migrations
 from models.models import User
-from utils.i18n import set_language
-from utils.formatters import set_currency
+from services import restore_service
+from services.user_service import repair_profile
+from utils.i18n import set_language, t
+from utils.formatters import format_date, set_currency
 from utils import smoke_test
 
 
@@ -40,11 +42,9 @@ def _get_or_create_user() -> User | None:
     if user is not None:
         return user
 
-        # Self-check of the built app (release workflow) — no onboarding window
+    # Self-check of the built app (release workflow) — no onboarding window
     if smoke_test.enabled():
         return User.create(name="Smoke Test", currency="USD", language="en")
-
-    # ── No user → show onboarding ─────────────────────────────────────────
 
     # ── No user → show onboarding ─────────────────────────────────────────
     logger.info("No user found — launching onboarding")
@@ -70,7 +70,7 @@ def _get_or_create_user() -> User | None:
             language=result["language"],
         )
     logger.info(
-        f"Created user '{user.name}' "
+        f"Created user {user.id} "
         f"(currency={user.currency}, language={user.language})"
     )
 
@@ -88,14 +88,62 @@ def _show_startup_error(error: Exception) -> None:
     )
     root.destroy()
 
-def main():
-    # 1. Move data from ~/Documents if needed, run migrations (creates tables + seeds categories)
+
+def _ask(question: str) -> bool:
+    """A yes/no question before the main window exists."""
+    from tkinter import Tk, messagebox
+    root = Tk()
+    root.withdraw()
     try:
-        run_migrations()
+        return messagebox.askyesno("BudgetWise", question)
+    finally:
+        root.destroy()
+
+
+def _offer_restore() -> None:
+    """If the database is lost or damaged and there is a good backup, offers to put it back."""
+    state = restore_service.database_state()
+    if state == "ok" or smoke_test.enabled():
+        return
+    backup = restore_service.newest_backup()
+    if backup is None:
+        return                                   # a new user, or nothing to offer
+    set_language(backup.language)
+    if _ask(t("start_damaged" if state == "damaged" else "start_empty",
+              backup.made.strftime("%d.%m.%Y %H:%M"), backup.transactions)):
+        restore_service.restore_backup(backup.path)
+
+
+# So many missed monthly transactions mean a long break, or a clock that is years ahead
+MISSED_WITHOUT_ASKING = 12
+
+
+def _create_recurring(user: User) -> None:
+    from services.transaction_service import count_due_copies, create_recurring_for_month
+    today = date.today()
+    due = count_due_copies(user, today.year, today.month)
+    if due > MISSED_WITHOUT_ASKING and not _ask(t("clock_question", format_date(today), due)):
+        logger.info("Recurring transactions not created: the date is wrong")
+        return
+    created = create_recurring_for_month(user, today.year, today.month)
+    if created:
+        logger.info(f"Created {created} recurring transactions for {today.month}/{today.year}")
+
+
+def main():
+    """Any error on the way to the main window is shown, not only one of the database."""
+    try:
+        _start()
     except Exception as e:
-        logger.exception("Could not prepare the database")
+        logger.exception("BudgetWise could not start")
         _show_startup_error(e)
         sys.exit(1)
+
+
+def _start():
+    # 1. Move data from ~/Documents if needed, run migrations (creates tables + seeds categories)
+    _offer_restore()
+    run_migrations()
 
     # 2. Get or create user (may show onboarding)
     user = _get_or_create_user()
@@ -104,15 +152,12 @@ def main():
         sys.exit(0)
 
     # 3. Set language and currency from user profile
+    repair_profile(user)
     set_language(user.language)
     set_currency(user.currency)
 
     # 4. Process recurring transactions for current month
-    from services.transaction_service import create_recurring_for_month
-    today = date.today()
-    created = create_recurring_for_month(user, today.year, today.month)
-    if created:
-        logger.info(f"Created {created} recurring transactions for {today.month}/{today.year}")
+    _create_recurring(user)
 
     # 5. Start notification worker
     from utils.notifications import start_notification_worker

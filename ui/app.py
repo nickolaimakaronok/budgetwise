@@ -9,6 +9,7 @@ from utils.constants import (
 )
 from utils.platform_utils import shortcut_modifier
 from utils.i18n import t
+from ui.error_window import report_error
 
 
 class App(ctk.CTk):
@@ -37,6 +38,9 @@ class App(ctk.CTk):
         mod = shortcut_modifier()
         self.bind(f"<{mod}-n>", self._quick_add_transaction)
         self.bind(f"<{mod}-N>", self._quick_add_transaction)
+
+    def report_callback_exception(self, exc_type, exc, tb):
+        report_error(exc_type, exc, tb)
 
     # ── Sidebar ───────────────────────────────────────────────────────────────
 

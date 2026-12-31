@@ -352,6 +352,23 @@ def _add_transactions(app, rec, user):
     type_in(d.amount_entry, "10")
     type_in(d.date_entry, "31.02.2026")
     expect_error(rec, t("invalid_date"), lambda: click(d, t("save_transaction")))
+    type_in(d.date_entry, "01.01.0202")
+    expect_error(rec, t("check_year", 1970, 2100), lambda: click(d, t("save_transaction")))
+
+    # ── a monthly one since ten years ago (a typo?): asked first, "No" saves nothing ──
+    type_in(d.date_entry, f"01.01.{date.today().year - 10}")
+    d.recurring_var.set(True)
+    questions, before = [], Transaction.select().count()
+    yes = messagebox.askyesno
+    messagebox.askyesno = lambda title, msg, **k: bool(questions.append(msg))      # "No"
+    try:
+        click(d, t("save_transaction"))
+    finally:
+        messagebox.askyesno = yes
+    copies = 120 + date.today().month - 1
+    assert questions == [t("many_copies", copies, f"01.01.{date.today().year - 10}")]
+    assert d.winfo_exists() and Transaction.select().count() == before
+    d.recurring_var.set(False)
     type_in(d.date_entry, date.today().strftime("%d.%m.%Y"))
     d.amount_field.currency_var.set("EUR")
     d.amount_field._on_currency()
@@ -986,3 +1003,36 @@ def test_old_data_button(monkeypatch, tmp_path):
             win.destroy()
         except tkinter.TclError:
             pass                                                                 # closed itself, as it should
+
+
+# ── Restoring a backup, and an error nobody expected ──────────────────────────
+
+def test_restore_button_and_error_window(rec):
+    from db.backup import create_backup
+    from db.database import DB_PATH
+    from services.transaction_service import add_transaction
+    from ui.app import App
+
+    user = User.create(name="Nick", currency="ILS", language="en")
+    add_transaction(user, "expense", 100, note="in the backup")
+    good = create_backup(DB_PATH)
+    add_transaction(user, "expense", 200, note="after it")
+
+    app = App(user)
+    app.after(1, lambda: 1 / 0)                          # a button that fails
+    pump(app, 50)
+    assert len(rec.errors) == 1 and "ZeroDivisionError" in rec.errors[0]
+
+    app.nav_buttons["settings"].invoke()
+    pump(app)
+    bad = rec.tmp / "bad.db"
+    bad.write_bytes(b"not a database" * 100)
+    rec.open_path = str(bad)
+    click(app.current_frame, t("restore_backup"))
+    assert len(rec.errors) == 2 and Transaction.select().count() == 2
+
+    rec.open_path = good
+    click(app.current_frame, t("restore_backup"))
+    assert rec.infos[-1] == t("restore_done")
+    app.mainloop()                                       # ends: the app closes itself
+    assert [x.note for x in Transaction.select()] == ["in the backup"]
