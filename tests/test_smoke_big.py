@@ -531,8 +531,35 @@ def _export_and_import(app, rec, user):
     d._guess_sign_mode()                                 # what picking the amount column does
     click(d, t("import_btn", d.preview["total_rows"]))
     pump(app)
+    # every row is in the app already: nothing is saved, the window asks first
+    assert Transaction.select().count() == count
+    assert d.skip_duplicates_var.get() and d.review_button.cget("state") == "disabled"
+    find(d.review, ctk.CTkCheckBox)[0].toggle()          # "import them anyway"
+    click(d.review, t("import_btn", count))
+    pump(app)
     assert rec.infos[-1] == t("import_result", count, 0, 0)
     assert Transaction.select().count() == 2 * count
+
+    # ── a file with a totals row: Back keeps the choices, then the good rows are saved ──
+    totals = rec.tmp / "totals.csv"
+    totals.write_text("Date,Amount,Description\n04.11.2026,-9.00,Kiosk\nTotal,-9.00,\n", encoding="utf-8")
+    rec.open_path = str(totals)
+    click(app.current_frame, t("import_csv"))
+    d = window(app, ImportCSVDialog)
+    click(d, t("choose_file"))
+    pump(app)
+    note_column = d.note_col_var.get()
+    click(d, t("import_btn", 2))
+    pump(app)
+    assert not Transaction.select().where(Transaction.note == "Kiosk").exists()
+    click(d.review, t("back"))
+    pump(app)
+    assert d.note_col_var.get() == note_column
+    click(d, t("import_btn", 2))
+    click(d.review, t("import_btn", 1))
+    pump(app)
+    assert rec.infos[-1].startswith(t("import_result", 1, 0, 1))
+    assert tx("Kiosk").amount_cents == 900
 
     # ── a statement of a euro card ──
     statement = rec.tmp / "euro.csv"

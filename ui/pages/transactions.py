@@ -855,7 +855,8 @@ class ImportCSVDialog(ctk.CTkToplevel):
     1. Pick file → preview first rows
     2. Map columns (date, amount, note) via dropdowns
     3. Pick date format
-    4. Import
+    4. Import — if some rows have errors or are in the app already, first
+       shows them and asks; nothing is saved before that
     """
 
     def __init__(self, parent, user, on_save):
@@ -1130,7 +1131,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
                 break
 
     def _do_import(self):
-        from services.csv_import_service import import_transactions, DATE_FORMATS
+        from services.csv_import_service import prepare_import, DATE_FORMATS
 
         # Parse column indices from dropdown values ("0: Date" → 0)
         date_col = int(self.date_col_var.get().split(":")[0])
@@ -1160,7 +1161,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
                 return
 
         try:
-            result = import_transactions(
+            plan = prepare_import(
                 user=self.user,
                 filepath=self.filepath,
                 date_col=date_col,
@@ -1175,10 +1176,87 @@ class ImportCSVDialog(ctk.CTkToplevel):
             messagebox.showerror(t("error"), str(e))
             return
 
-        # Show result
-        msg = t("import_result", result["imported"], result["skipped"], len(result["errors"]))
-        if result["errors"]:
-            msg += "\n\n" + "\n".join(result["errors"][:10])
+        if plan["errors"] or plan["duplicates"]:
+            self._build_review(plan)
+        else:
+            self._save_rows(plan, plan["new"])
+
+    def _build_review(self, plan):
+        """Step 3, only if needed: what is wrong with the file, before anything is saved."""
+        # hidden, not destroyed: Back must keep the chosen columns and date format
+        self.step2_widgets = self.winfo_children()
+        for w in self.step2_widgets:
+            w.grid_remove()
+
+        self.review = ctk.CTkFrame(self, fg_color="transparent")
+        self.review.grid(row=0, column=0, padx=28, pady=28, sticky="nsew")
+        self.review.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            self.review, text=t("import_review_title"),
+            font=ctk.CTkFont(size=18, weight="bold"), text_color=TEXT_PRIMARY,
+        ).grid(row=0, column=0, columnspan=2, sticky="w")
+        ctk.CTkLabel(
+            self.review,
+            text=t("import_review_counts", len(plan["new"]), len(plan["duplicates"]), len(plan["errors"])),
+            font=ctk.CTkFont(size=14), text_color=TEXT_PRIMARY, justify="left",
+        ).grid(row=1, column=0, columnspan=2, pady=(12, 12), sticky="w")
+
+        if plan["errors"]:
+            ctk.CTkLabel(
+                self.review, text=t("import_review_hint"),
+                font=ctk.CTkFont(size=12), text_color=TEXT_SECONDARY, wraplength=550, justify="left",
+            ).grid(row=2, column=0, columnspan=2, pady=(0, 8), sticky="w")
+            box = ctk.CTkTextbox(self.review, height=220, font=ctk.CTkFont(size=12))
+            box.insert("1.0", "\n".join(plan["errors"]))
+            box.configure(state="disabled")                 # read only
+            box.grid(row=3, column=0, columnspan=2, pady=(0, 12), sticky="ew")
+
+        self.skip_duplicates_var = ctk.BooleanVar(value=True)
+        if plan["duplicates"]:
+            ctk.CTkCheckBox(
+                self.review, text=t("skip_duplicates", len(plan["duplicates"])),
+                variable=self.skip_duplicates_var, font=ctk.CTkFont(size=13), text_color=TEXT_PRIMARY,
+                checkbox_width=20, checkbox_height=20, command=lambda: self._update_review_button(plan),
+            ).grid(row=4, column=0, columnspan=2, pady=(0, 16), sticky="w")
+
+        ctk.CTkButton(
+            self.review, text=t("back"), width=100, height=44, corner_radius=8,
+            fg_color=BTN_SECONDARY, hover_color=BTN_SECONDARY_HOVER, text_color=TEXT_PRIMARY,
+            font=ctk.CTkFont(size=14), command=self._close_review,
+        ).grid(row=5, column=0, padx=(0, 8))
+        self.review_button = ctk.CTkButton(
+            self.review, height=48, corner_radius=8, fg_color="#16A34A", hover_color="#15803D",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            command=lambda: self._save_rows(plan, self._chosen_rows(plan)),
+        )
+        self.review_button.grid(row=5, column=1, sticky="ew")
+        self._update_review_button(plan)
+
+    def _chosen_rows(self, plan) -> list:
+        return plan["new"] if self.skip_duplicates_var.get() else plan["new"] + plan["duplicates"]
+
+    def _update_review_button(self, plan):
+        count = len(self._chosen_rows(plan))
+        self.review_button.configure(text=t("import_btn", count), state="normal" if count else "disabled")
+
+    def _close_review(self):
+        self.review.destroy()
+        for w in self.step2_widgets:
+            w.grid()
+
+    def _save_rows(self, plan, rows):
+        from services.csv_import_service import save_import
+        try:
+            imported = save_import(self.user, rows)
+        except Exception as e:                              # all or nothing: no row was saved
+            messagebox.showerror(t("error"), str(e))
+            return
+
+        left_out = len(plan["new"]) + len(plan["duplicates"]) - imported
+        msg = t("import_result", imported, plan["skipped"] + left_out, len(plan["errors"]))
+        if plan["errors"]:
+            msg += "\n\n" + "\n".join(plan["errors"][:10])
 
         messagebox.showinfo(t("import_complete"), msg)
         self.on_save()
