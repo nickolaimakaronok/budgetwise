@@ -106,6 +106,9 @@ TRANSLATIONS = {
         "save_changes":           "Save Changes",
         "invalid_amount":         "Invalid amount. Enter a number like 150.50",
         "invalid_date":           "Invalid date. Use DD.MM.YYYY format",
+        "check_year":             "Check the year: it must be between {} and {}.",
+        "many_copies":            "This will also add {} transactions, one for every month since {}. Continue?",
+        "csv_open_quote":         "a quote (\") is not closed, and {} more transactions ended up in the text. Correct the file and import it again",
 
         # ── Budget ────────────────────────────────────────────────────────────
         "copy_last_month":      "Copy last month",
@@ -114,7 +117,7 @@ TRANSLATIONS = {
         "left":                 "Left:",
         "delete_limit":         "Delete limit",
         "remove_limit_confirm": "Remove this budget limit?",
-        "no_prev_month":        "No budget limits found in previous month.",
+        "no_prev_month":        "Nothing to copy: last month has no limits, or they are all set in this month already.",
         "copy_last_month_title":"Copy last month",
         "set_budget_title":     "Set Budget Limit",
         "monthly_limit":        "Monthly Limit",
@@ -369,6 +372,9 @@ TRANSLATIONS = {
         "save_changes":           "Сохранить изменения",
         "invalid_amount":         "Неверная сумма. Введите число, например 150.50",
         "invalid_date":           "Неверная дата. Используйте формат ДД.ММ.ГГГГ",
+        "check_year":             "Проверьте год: он должен быть от {} до {}.",
+        "many_copies":            "Будут добавлены и прошлые операции, по одной за каждый месяц: {} (начиная с {}). Продолжить?",
+        "csv_open_quote":         "не закрыта кавычка (\"), в текст попали и следующие операции: {}. Исправьте файл и импортируйте его ещё раз",
 
         # ── Budget ────────────────────────────────────────────────────────────
         "copy_last_month":      "Копировать прошлый месяц",
@@ -377,7 +383,7 @@ TRANSLATIONS = {
         "left":                 "Остаток:",
         "delete_limit":         "Удалить лимит",
         "remove_limit_confirm": "Удалить этот лимит бюджета?",
-        "no_prev_month":        "Лимиты за прошлый месяц не найдены.",
+        "no_prev_month":        "Копировать нечего: в прошлом месяце нет лимитов или все они уже заданы в этом.",
         "copy_last_month_title":"Копировать прошлый месяц",
         "set_budget_title":     "Установить лимит бюджета",
         "monthly_limit":        "Лимит на месяц",
@@ -632,6 +638,9 @@ TRANSLATIONS = {
         "save_changes":           "Änderungen speichern",
         "invalid_amount":         "Ungültiger Betrag. Geben Sie eine Zahl ein, z.B. 150.50",
         "invalid_date":           "Ungültiges Datum. Verwenden Sie TT.MM.JJJJ",
+        "check_year":             "Prüfen Sie das Jahr: Es muss zwischen {} und {} liegen.",
+        "many_copies":            "Es werden auch {} vergangene Buchungen hinzugefügt, eine pro Monat seit {}. Fortfahren?",
+        "csv_open_quote":         "Ein Anführungszeichen (\") ist nicht geschlossen, {} weitere Buchungen sind im Text gelandet. Korrigieren Sie die Datei und importieren Sie sie erneut",
 
         # ── Budget ────────────────────────────────────────────────────────────
         "copy_last_month":      "Letzten Monat kopieren",
@@ -640,7 +649,7 @@ TRANSLATIONS = {
         "left":                 "Verbleibend:",
         "delete_limit":         "Limit löschen",
         "remove_limit_confirm": "Dieses Budgetlimit entfernen?",
-        "no_prev_month":        "Keine Budgetlimits im Vormonat gefunden.",
+        "no_prev_month":        "Nichts zu kopieren: Im Vormonat gibt es keine Limits, oder alle sind in diesem Monat schon festgelegt.",
         "copy_last_month_title":"Letzten Monat kopieren",
         "set_budget_title":     "Budgetlimit festlegen",
         "monthly_limit":        "Monatliches Limit",

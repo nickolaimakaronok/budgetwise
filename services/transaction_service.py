@@ -20,6 +20,16 @@ from db.database import db
 _UNCHANGED = object()
 
 
+# A date outside these years is a typo: 0202 or 9999 instead of 2026
+MIN_YEAR, MAX_YEAR = 1970, 2100
+
+
+def check_year(d: date_type) -> None:
+    """Raises ValueError if the year can't be right."""
+    if not MIN_YEAR <= d.year <= MAX_YEAR:
+        raise ValueError(f"The year must be between {MIN_YEAR} and {MAX_YEAR}: {d.year}")
+
+
 def _first_of_month(d: date_type) -> date_type:
     """date(2026, 11, 23) → date(2026, 11, 1)"""
     return date(d.year, d.month, 1)
@@ -62,6 +72,7 @@ Usage:
         raise ValueError("Type must be 'income' or 'expense'")
 
     tx_date = tx_date or date_type.today()
+    check_year(tx_date)
     # not "with db": that closes the database at the end, which fails inside a
     # bigger transaction (a CSV import saves all its rows or none)
     with Transaction._meta.database.atomic():
@@ -192,6 +203,8 @@ def update_transaction(
     Usage:
         update_transaction(tx, amount_cents=75000, note="Updated note")
     """
+    if tx_date is not None and tx_date != tx.date:
+        check_year(tx_date)      # before anything on the object is changed
     fields = []  # only the columns that were actually edited
     if amount_cents is not None:
         if amount_cents <= 0:
@@ -327,6 +340,15 @@ def get_recurring_transactions(user) -> list:
         Transaction.user         == user,
         Transaction.is_recurring == True,
     ).order_by(Transaction.date.desc()))
+
+
+def count_recurring_copies(start: date_type, today: date_type) -> int:
+    """
+    How many copies a new monthly series from this date gets at once — one for
+    every month after it, up to the current one. The Add window asks before
+    saving many: a typo in the year would add hundreds.
+    """
+    return max((today.year - start.year) * 12 + today.month - start.month, 0)
 
 
 def create_recurring_for_month(user, year: int, month: int) -> int:

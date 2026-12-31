@@ -19,14 +19,14 @@ from models.models import Category, Transaction, User
 from utils.category_translations import CATEGORY_TRANSLATIONS, find_english_name
 from utils.currencies import CURRENCIES
 from utils.formatters import parse_money
-from utils.i18n import TRANSLATIONS
+from utils.i18n import TRANSLATIONS, t
 from services import tag_service
 from services.csv_export_service import COLUMNS, COLUMNS_2_0, is_own_header
 from services.currency_service import (
     add_transaction_in_currency, convert_cents, format_rate, get_rate, normalize_currency_code,
     parse_rate,
 )
-from services.transaction_service import add_transaction
+from services.transaction_service import add_transaction, check_year
 from db.database import db
 
 logger = logging.getLogger(__name__)
@@ -289,6 +289,25 @@ def resolve_type(detected_type: str, sign_mode: str) -> str:
     return detected_type        # SIGN_SIGNED: minus → expense, otherwise income
 
 
+def count_swallowed_rows(row: list[str], delimiter: str, date_col: int, date_format: str) -> int:
+    """
+    How many other transactions ended up inside this row. A quote that is never
+    closed ('"Cafe Rose') makes the csv module read the next lines as one long
+    text. A real note may have several lines too, so only the lines that have a
+    date in the date column are counted.
+    """
+    found = 0
+    for cell in row:
+        lines = cell.splitlines()[1:]              # the first one belongs to this row
+        for cells in csv.reader(lines, delimiter=delimiter):
+            try:
+                parse_date_flexible(cells[date_col], date_format)
+                found += 1
+            except (ValueError, IndexError):
+                pass
+    return found
+
+
 def prepare_import(
     user: User,
     filepath: str,
@@ -361,12 +380,17 @@ def prepare_import(
                     skipped += 1
                     continue
 
+                swallowed = count_swallowed_rows(row, loaded["delimiter"], date_col, date_format)
+                if swallowed:
+                    raise ValueError(t("csv_open_quote", swallowed))
+
                 # Parse date
                 date_text = row[date_col].strip()
                 if not date_text:
                     skipped += 1
                     continue
                 tx_date = parse_date_flexible(date_text, date_format)
+                check_year(tx_date)
 
                 # Parse amount
                 amount_text = row[amount_col].strip()
@@ -494,6 +518,9 @@ def _read_own_row(user: User, row: list[str]) -> Optional[dict]:
         original, _ = parse_amount(cell["original_amount"])
         rate = format_rate(parse_rate(cell["exchange_rate"]))
 
+    tx_date = parse_date_flexible(cell["date"], "%d.%m.%Y")
+    check_year(tx_date)
+
     name = cell["category"]
     if _key_of(name, "uncategorized"):
         name = ""
@@ -502,7 +529,7 @@ def _read_own_row(user: User, row: list[str]) -> Optional[dict]:
         "amount_cents":          amount_cents,       # in the main currency
         "category":              _find_exact_category(user, name, tx_type) if name else None,
         "category_name":         name,
-        "tx_date":               parse_date_flexible(cell["date"], "%d.%m.%Y"),
+        "tx_date":               tx_date,
         "note":                  cell["note"],
         "tags":                  tag_service.parse_tags_string(cell["tags"]),
         "currency":              currency,

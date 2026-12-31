@@ -352,6 +352,23 @@ def _add_transactions(app, rec, user):
     type_in(d.amount_entry, "10")
     type_in(d.date_entry, "31.02.2026")
     expect_error(rec, t("invalid_date"), lambda: click(d, t("save_transaction")))
+    type_in(d.date_entry, "01.01.0202")
+    expect_error(rec, t("check_year", 1970, 2100), lambda: click(d, t("save_transaction")))
+
+    # ── a monthly one since ten years ago (a typo?): asked first, "No" saves nothing ──
+    type_in(d.date_entry, f"01.01.{date.today().year - 10}")
+    d.recurring_var.set(True)
+    questions, before = [], Transaction.select().count()
+    yes = messagebox.askyesno
+    messagebox.askyesno = lambda title, msg, **k: bool(questions.append(msg))      # "No"
+    try:
+        click(d, t("save_transaction"))
+    finally:
+        messagebox.askyesno = yes
+    copies = 120 + date.today().month - 1
+    assert questions == [t("many_copies", copies, f"01.01.{date.today().year - 10}")]
+    assert d.winfo_exists() and Transaction.select().count() == before
+    d.recurring_var.set(False)
     type_in(d.date_entry, date.today().strftime("%d.%m.%Y"))
     d.amount_field.currency_var.set("EUR")
     d.amount_field._on_currency()

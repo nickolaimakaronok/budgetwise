@@ -9,6 +9,7 @@ from tkinter import messagebox, filedialog
 from services.transaction_service import (
     filter_transactions, delete_transaction,
     set_recurring, is_series_active, create_recurring_for_month,
+    count_recurring_copies, check_year, MIN_YEAR, MAX_YEAR,
 )
 from services.category_service import get_active_categories
 from services.tag_service import (
@@ -525,6 +526,20 @@ class TransactionsPage(ctk.CTkFrame):
             self._load_rows()
 
 
+# A new monthly series that adds more copies than this at once is confirmed first
+COPIES_WITHOUT_ASKING = 12
+
+
+def _year_is_fine(tx_date) -> bool:
+    """False after a message if the year is an obvious typo (0202, 9999)."""
+    try:
+        check_year(tx_date)
+        return True
+    except ValueError:
+        messagebox.showerror(t("error"), t("check_year", MIN_YEAR, MAX_YEAR))
+        return False
+
+
 # ── Add Transaction Dialog ────────────────────────────────────────────────────
 
 class AddTransactionDialog(ctk.CTkToplevel):
@@ -648,6 +663,14 @@ class AddTransactionDialog(ctk.CTkToplevel):
         except ValueError:
             messagebox.showerror(t("error"), t("invalid_date"))
             return
+        if not _year_is_fine(tx_date):
+            return
+
+        if self.recurring_var.get():
+            copies = count_recurring_copies(tx_date, date.today())
+            if copies > COPIES_WITHOUT_ASKING and not messagebox.askyesno(
+                    t("recurring"), t("many_copies", copies, format_date(tx_date)), parent=self):
+                return                       # the window stays open: the date can be corrected
 
         category = self.cat_map.get(self.cat_var.get())
 
@@ -807,6 +830,9 @@ class EditTransactionDialog(ctk.CTkToplevel):
             tx_date = parse_date(self.date_entry.get())
         except ValueError:
             messagebox.showerror(t("error"), t("invalid_date"))
+            return
+        # an old wrong date is not in the way of editing the rest
+        if tx_date != self.tx.date and not _year_is_fine(tx_date):
             return
 
         currency, rate_text = self.amount_field.currency_and_rate()
