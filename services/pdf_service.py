@@ -5,9 +5,9 @@ Includes: summary, spending by category, pie chart, all transactions.
 """
 
 import io
-import os
 from datetime import date
 from calendar import monthrange
+from xml.sax.saxutils import escape
 
 import matplotlib
 matplotlib.use("Agg")  # non-interactive backend for file rendering
@@ -18,6 +18,8 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer,
     Table, TableStyle, HRFlowable, Image,
@@ -25,6 +27,7 @@ from reportlab.platypus import (
 
 from services.analytics_service import get_spending_by_category, get_month_summary
 from services.transaction_service import get_transactions
+from utils.draw_text import BOLD_FILE, FONT_FILE, drawable
 from utils.formatters import format_money_short, format_date, set_currency
 
 
@@ -37,6 +40,20 @@ C_GREEN  = colors.HexColor("#16A34A")
 C_RED    = colors.HexColor("#DC2626")
 C_WHITE  = colors.white
 
+# ── Fonts ─────────────────────────────────────────────────────────────────────
+# The fonts built into PDF only have Latin letters: ₪, Cyrillic and Hebrew came
+# out as squares. DejaVu Sans has them all (see utils/draw_text.py).
+FONT      = "DejaVuSans"
+FONT_BOLD = "DejaVuSans-Bold"
+
+pdfmetrics.registerFont(TTFont(FONT, FONT_FILE))
+pdfmetrics.registerFont(TTFont(FONT_BOLD, BOLD_FILE))
+pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=FONT_BOLD, italic=FONT, boldItalic=FONT_BOLD)
+
+PAGE_MARGIN  = 2 * cm
+PAGE_WIDTH   = A4[0] - 2 * PAGE_MARGIN     # what is left for the tables
+CELL_PADDING = 18                          # left + right, with a little to spare
+
 MONTH_NAMES = [
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"
@@ -47,12 +64,19 @@ def _category_name(category) -> str:
     return category.name if category else "Uncategorized"     # the report is in English
 
 
+def _printable(text: str, font_size: float = 0, width: float = 0) -> str:
+    """drawable() text, cut to `width` points if given."""
+    if not width:
+        return drawable(text)
+    return drawable(text, lambda s: pdfmetrics.stringWidth(s, FONT, font_size) <= width)
+
+
 def _pie_chart_image(categories) -> Image | None:
     """Renders a pie chart and returns it as a ReportLab Image (in-memory PNG)."""
     if not categories:
         return None
 
-    labels = [_category_name(c["category"]) for c in categories]
+    labels = [_printable(_category_name(c["category"]), 8, 150) for c in categories]
     sizes  = [c["spent_cents"] for c in categories]
     clrs   = [c["color"] for c in categories]
 
@@ -81,7 +105,7 @@ def _pie_chart_image(categories) -> Image | None:
     plt.close(fig)
     buf.seek(0)
 
-    img = Image(buf, width=12*cm, height=7*cm)
+    img = Image(buf, width=12*cm, height=7*cm, kind="proportional")   # a round pie, not an oval
     return img
 
 
@@ -104,8 +128,8 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
     doc = SimpleDocTemplate(
         filepath,
         pagesize=A4,
-        leftMargin=2*cm, rightMargin=2*cm,
-        topMargin=2*cm,  bottomMargin=2*cm,
+        leftMargin=PAGE_MARGIN, rightMargin=PAGE_MARGIN,
+        topMargin=PAGE_MARGIN,  bottomMargin=PAGE_MARGIN,
     )
 
     styles = getSampleStyleSheet()
@@ -115,21 +139,22 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
     def S(name, **kw):
         return ParagraphStyle(name, **kw)
 
-    title_s = S("T", fontSize=22, fontName="Helvetica-Bold",
-                textColor=C_DARK, spaceAfter=12)
-    sub_s = S("S", fontSize=12, fontName="Helvetica",
+    title_s = S("T", fontSize=22, fontName=FONT_BOLD,
+                textColor=C_DARK, leading=28, spaceAfter=8)
+    sub_s = S("S", fontSize=12, fontName=FONT,
               textColor=C_MUTED, spaceAfter=24)
-    section_s = S("Se", fontSize=13, fontName="Helvetica-Bold",   textColor=C_DARK,  spaceBefore=16, spaceAfter=8)
-    label_s   = S("L",  fontSize=10, fontName="Helvetica",        textColor=C_MUTED)
-    footer_s  = S("F",  fontSize=9,  fontName="Helvetica",        textColor=C_MUTED, alignment=TA_CENTER)
-    normal_s  = styles["Normal"]
+    section_s = S("Se", fontSize=13, fontName=FONT_BOLD,   textColor=C_DARK,  spaceBefore=16, spaceAfter=8)
+    label_s   = S("L",  fontSize=10, fontName=FONT,        textColor=C_MUTED)
+    footer_s  = S("F",  fontSize=9,  fontName=FONT,        textColor=C_MUTED, alignment=TA_CENTER)
+    normal_s  = S("N", parent=styles["Normal"], fontName=FONT)
 
     def hr():
         return HRFlowable(width="100%", thickness=1, color=C_BORDER)
 
     # ── Header ────────────────────────────────────────────────────────────────
     story.append(Paragraph("BudgetWise — Monthly Report", title_s))
-    story.append(Paragraph(f"{month_name} {year}  ·  {user.name}", sub_s))
+    # escape: a Paragraph reads "<b>" as a command, and a name may contain it
+    story.append(Paragraph(f"{month_name} {year}  ·  {escape(_printable(user.name))}", sub_s))
     story.append(hr())
     story.append(Spacer(1, 16))
 
@@ -176,7 +201,7 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
         cat_data = [["Category", "Spent", "% of Total"]]
         for c in categories:
             cat_data.append([
-                f"{c['icon']}  {_category_name(c['category'])}",
+                f"•  {_printable(_category_name(c['category']), 10, PAGE_WIDTH * 0.55 - CELL_PADDING - 12)}",
                 format_money_short(c["spent_cents"]),
                 f"{c['percent']}%",
             ])
@@ -185,7 +210,8 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
         cat_table.setStyle(TableStyle([
             ("BACKGROUND",    (0, 0), (-1, 0), C_DARK),
             ("TEXTCOLOR",     (0, 0), (-1, 0), C_WHITE),
-            ("FONTNAME",      (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME",      (0, 0), (-1, -1), FONT),
+            ("FONTNAME",      (0, 0), (-1, 0), FONT_BOLD),
             ("FONTSIZE",      (0, 0), (-1, -1), 10),
             ("ROWBACKGROUNDS",(0, 1), (-1, -1), [C_WHITE, C_LIGHT]),
             ("BOX",           (0, 0), (-1, -1), 0.5, C_BORDER),
@@ -205,17 +231,18 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
 
         tx_data = [["Date", "Category", "Note", "Amount"]]
         for tx in txs:
-            cat_name = _category_name(tx.category)
+            cat_name = _printable(_category_name(tx.category), 9, PAGE_WIDTH * 0.25 - CELL_PADDING)
             sign     = "+" if tx.type == "income" else "\u2212"
             amount   = f"{sign}{format_money_short(tx.amount_cents)}"
-            note     = (tx.note[:32] + "…") if len(tx.note) > 32 else tx.note
+            note     = _printable(tx.note, 9, PAGE_WIDTH * 0.40 - CELL_PADDING)
             tx_data.append([format_date(tx.date), cat_name, note, amount])
 
         tx_table = Table(tx_data, colWidths=["15%", "25%", "40%", "20%"])
         tx_table.setStyle(TableStyle([
             ("BACKGROUND",    (0, 0), (-1, 0), C_DARK),
             ("TEXTCOLOR",     (0, 0), (-1, 0), C_WHITE),
-            ("FONTNAME",      (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME",      (0, 0), (-1, -1), FONT),
+            ("FONTNAME",      (0, 0), (-1, 0), FONT_BOLD),
             ("FONTSIZE",      (0, 0), (-1, -1), 9),
             ("ROWBACKGROUNDS",(0, 1), (-1, -1), [C_WHITE, C_LIGHT]),
             ("BOX",           (0, 0), (-1, -1), 0.5, C_BORDER),

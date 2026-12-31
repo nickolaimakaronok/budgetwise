@@ -679,6 +679,18 @@ def _analytics(app):
     page._on_month_change(months_list()[date.today().month - 1])
     pump(app, 300)
 
+    # in the narrowest window the charts shrink instead of being cut off
+    size = app.geometry()
+    app.geometry("900x600")
+    pump(app, 500)
+    charts = [w for w in find(page.scroll, tkinter.Canvas) if hasattr(w.master, "grid_columnconfigure")
+              and type(w) is tkinter.Canvas and isinstance(w.master, ctk.CTkFrame)]
+    assert len(charts) == 3
+    for chart in charts:
+        assert chart.winfo_x() + chart.winfo_width() <= chart.master.winfo_width()
+    app.geometry(size)
+    pump(app, 300)
+
 
 def _archived_category(app, user):
     """An archived category can't be picked any more, but its old purchases keep it."""
