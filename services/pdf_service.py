@@ -6,7 +6,6 @@ Includes: summary, spending by category, pie chart, all transactions.
 
 import io
 from datetime import date
-from calendar import monthrange
 from xml.sax.saxutils import escape
 
 import matplotlib
@@ -26,6 +25,7 @@ from reportlab.platypus import (
 )
 
 from services.analytics_service import get_spending_by_category, get_month_summary
+from services.period_service import month_range, month_range_text
 from services.transaction_service import get_transactions
 from utils.draw_text import BOLD_FILE, FONT_FILE, drawable, slice_label
 from utils.formatters import format_money_short, format_date, set_currency
@@ -116,9 +116,7 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
     set_currency(user.currency)
 
     month_name = MONTH_NAMES[month - 1]
-    last_day   = monthrange(year, month)[1]
-    date_from  = date(year, month, 1)
-    date_to    = date(year, month, last_day)
+    date_from, date_to = month_range(user, year, month)
 
     summary    = get_month_summary(user, year, month)
     categories = get_spending_by_category(user, date_from, date_to)
@@ -154,7 +152,9 @@ def generate_monthly_report(user, year: int, month: int, filepath: str):
     # ── Header ────────────────────────────────────────────────────────────────
     story.append(Paragraph("BudgetWise — Monthly Report", title_s))
     # escape: a Paragraph reads "<b>" as a command, and a name may contain it
-    story.append(Paragraph(f"{month_name} {year}  ·  {escape(_printable(user.name))}", sub_s))
+    period = month_range_text(user, year, month)
+    period = f"{month_name} {year}" + (f"  ({period})" if period else "")
+    story.append(Paragraph(f"{period}  ·  {escape(_printable(user.name))}", sub_s))
     story.append(hr())
     story.append(Spacer(1, 16))
 

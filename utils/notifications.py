@@ -100,10 +100,9 @@ def _worker(user) -> None:
             time.sleep(1)
 
 
-def _reset_if_new_month(today: date) -> None:
+def _reset_if_new_month(month: tuple[int, int]) -> None:
     """New month = new budgets, so last month's notifications are forgotten."""
     global _notified_month
-    month = (today.year, today.month)
     if _notified_month != month:
         _notified.clear()
         _notified_month = month
@@ -122,10 +121,11 @@ def _check_and_notify(user, today: date | None = None) -> None:
       - Resets notification memory each month (new month = fresh start)
     """
     from services.budget_service import get_budget_status
+    from services.period_service import month_of
 
-    today = today or date.today()
-    _reset_if_new_month(today)
-    rows  = get_budget_status(user, today.year, today.month)
+    month = month_of(user, today or date.today())
+    _reset_if_new_month(month)
+    rows  = get_budget_status(user, *month)
 
     for row in rows:
         cat    = row["category"]
@@ -202,9 +202,9 @@ def check_now(user) -> tuple[int, int]:
         found, sent = check_now(user)
     """
     from services.budget_service import get_budget_status
+    from services.period_service import month_of
 
-    today = date.today()
-    rows  = get_budget_status(user, today.year, today.month)
+    rows  = get_budget_status(user, *month_of(user, date.today()))
     found = 0
     sent  = 0
 

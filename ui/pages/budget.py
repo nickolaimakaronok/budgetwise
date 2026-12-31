@@ -12,6 +12,7 @@ from services.budget_service import (
     copy_budgets_from_previous_month
 )
 from services.category_service import get_active_categories
+from services.period_service import month_of, month_range_text
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
 
@@ -37,9 +38,7 @@ class BudgetPage(ctk.CTkFrame):
         self.app   = app
         set_currency(user.currency)
 
-        today      = date.today()
-        self.year  = today.year
-        self.month = today.month
+        self.year, self.month = month_of(user, date.today())
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -85,6 +84,12 @@ class BudgetPage(ctk.CTkFrame):
             command=self._on_year_change,
         ).grid(row=0, column=1)
 
+        # the dates of the month, if it doesn't start on the 1st
+        self.range_label = ctk.CTkLabel(
+            period, text="", font=ctk.CTkFont(size=13), text_color=TEXT_MUTED,
+        )
+        self.range_label.grid(row=0, column=2, padx=(16, 0))
+
         btn_frame = ctk.CTkFrame(header, fg_color="transparent")
         btn_frame.grid(row=0, column=2, padx=32, pady=12, sticky="e")
 
@@ -124,6 +129,7 @@ class BudgetPage(ctk.CTkFrame):
     def _load_rows(self):
         for w in self.body.winfo_children():
             w.destroy()
+        self.range_label.configure(text=month_range_text(self.user, self.year, self.month))
 
         rows = get_budget_status(self.user, self.year, self.month)
 

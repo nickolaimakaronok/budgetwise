@@ -6,6 +6,7 @@ Dashboard page — balance, monthly summary, recent transactions.
 import customtkinter as ctk
 from datetime import date
 from services.analytics_service import get_month_summary
+from services.period_service import month_of, month_range_text
 from services.transaction_service import get_recent_transactions
 from utils.formatters import format_money, format_money_short, format_date_short, set_currency
 from utils.i18n import t, months_list
@@ -45,7 +46,7 @@ class DashboardPage(ctk.CTkFrame):
         header.grid_columnconfigure(0, weight=1)
         header.grid_propagate(False)
 
-        today = date.today()
+        self.year, self.month = month_of(self.user, date.today())
 
         ctk.CTkLabel(
             header,
@@ -54,11 +55,12 @@ class DashboardPage(ctk.CTkFrame):
             text_color=TEXT_PRIMARY,
         ).grid(row=0, column=0, padx=32, pady=20, sticky="w")
 
-        # Month name in current language + year
-        month_name = months_list()[today.month - 1]
+        # Month name in current language + year, + dates if it doesn't start on the 1st
+        month_name = months_list()[self.month - 1]
+        dates = month_range_text(self.user, self.year, self.month)
         ctk.CTkLabel(
             header,
-            text=f"{month_name} {today.year}",
+            text=f"{month_name} {self.year}" + (f"  ·  {dates}" if dates else ""),
             font=ctk.CTkFont(size=14),
             text_color=TEXT_MUTED,
         ).grid(row=0, column=1, padx=32, pady=20, sticky="e")
@@ -72,8 +74,7 @@ class DashboardPage(ctk.CTkFrame):
         body.grid(row=1, column=0, sticky="nsew")
         body.grid_columnconfigure(0, weight=1)
 
-        today   = date.today()
-        summary = get_month_summary(self.user, today.year, today.month)
+        summary = get_month_summary(self.user, self.year, self.month)
 
         self._build_balance_card(body, summary)
         self._build_stat_cards(body, summary)

@@ -6,7 +6,6 @@ year statistics with best/worst month and month comparison table.
 
 import customtkinter as ctk
 from datetime import date
-from calendar import monthrange
 
 import matplotlib.ticker as ticker
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -17,6 +16,7 @@ from matplotlib.figure import Figure
 from services.analytics_service import (
     get_spending_by_category, get_daily_totals, get_month_summary, get_years_with_data
 )
+from services.period_service import month_of, month_range, month_range_text
 from utils.draw_text import drawable, slice_label
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
@@ -102,9 +102,7 @@ class AnalyticsPage(ctk.CTkFrame):
         self.app   = app
         set_currency(user.currency)
 
-        today      = date.today()
-        self.year  = today.year
-        self.month = today.month
+        self.year, self.month = month_of(user, date.today())
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -124,6 +122,12 @@ class AnalyticsPage(ctk.CTkFrame):
             text_color=TEXT_PRIMARY,
         ).grid(row=0, column=0, padx=32, pady=20, sticky="w")
 
+        # the dates of the month, if it doesn't start on the 1st
+        self.range_label = ctk.CTkLabel(
+            header, text="", font=ctk.CTkFont(size=13), text_color=TEXT_MUTED,
+        )
+        self.range_label.grid(row=0, column=1, sticky="e")
+
         self.month_var = ctk.StringVar(value=months_list()[self.month - 1])
 
         ctk.CTkOptionMenu(
@@ -133,7 +137,7 @@ class AnalyticsPage(ctk.CTkFrame):
             width=140, height=34, corner_radius=8,
             font=ctk.CTkFont(size=13),
             command=self._on_month_change,
-        ).grid(row=0, column=1, padx=(32, 8), pady=16, sticky="e")
+        ).grid(row=0, column=2, padx=(16, 8), pady=16, sticky="e")
 
         self.year_var = ctk.StringVar(value=str(self.year))
 
@@ -144,7 +148,7 @@ class AnalyticsPage(ctk.CTkFrame):
             width=90, height=34, corner_radius=8,
             font=ctk.CTkFont(size=13),
             command=self._on_year_change,
-        ).grid(row=0, column=2, padx=(0, 32), pady=16, sticky="e")
+        ).grid(row=0, column=3, padx=(0, 32), pady=16, sticky="e")
 
     def _on_month_change(self, value):
         self.month = months_list().index(value) + 1
@@ -169,9 +173,8 @@ class AnalyticsPage(ctk.CTkFrame):
         self._render_charts()
 
     def _render_charts(self):
-        last_day  = monthrange(self.year, self.month)[1]
-        date_from = date(self.year, self.month, 1)
-        date_to   = date(self.year, self.month, last_day)
+        date_from, date_to = month_range(self.user, self.year, self.month)
+        self.range_label.configure(text=month_range_text(self.user, self.year, self.month))
 
         summary    = get_month_summary(self.user, self.year, self.month)
         categories = get_spending_by_category(self.user, date_from, date_to)

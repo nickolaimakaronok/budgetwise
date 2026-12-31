@@ -45,6 +45,10 @@ The current language (`utils/i18n.py`) and main currency (`utils/formatters.py`)
 
 A series is one template (`is_recurring=True`) plus copies (`recurring_parent` → template, `is_recurring=False`). The template's `recurring_last_month` makes generation idempotent, catches up missed months and keeps deleted copies deleted. Copy dates are computed from the template: `recurring_day` (31 = last day of the month) if set, otherwise its date. Deleting a template promotes its newest copy and saves the day in `recurring_day`, because the copy's own date may be shortened (30 Jan → 28 Feb); editing the template's date clears it; stopping a series is `set_recurring(tx, False)`. `update_transaction` saves only the edited columns so that a stale object can't overwrite the series counter.
 
+### Months
+
+A month starts on `user.month_start` (1–28) and is named after the calendar month it starts in: with day 10, "March" is 10 March – 9 April. Anything that counts by month gets its dates from `services/period_service.py` (`month_range`, `month_of`), never from the 1st or `today.month`. Recurring transactions are the exception: they follow calendar months.
+
 ### Database migrations (`db/migrations.py`)
 
 - New column on an existing table: add it to the model and to `_NEW_COLUMNS`. New tables only need to be in `ALL_MODELS`.

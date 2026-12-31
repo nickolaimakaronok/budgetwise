@@ -8,6 +8,7 @@ from datetime import date
 from tkinter import filedialog, messagebox
 
 from services.analytics_service import get_years_with_data
+from services.period_service import month_of
 from utils.i18n import months_list, t
 
 TEXT_SECONDARY = ("#64748B", "#94A3B8")
@@ -27,9 +28,9 @@ class ExportPdfDialog(ctk.CTkToplevel):
         self._build()
 
     def _build(self):
-        today = date.today()
-        self.month_var = ctk.StringVar(value=months_list()[today.month - 1])
-        self.year_var  = ctk.StringVar(value=str(today.year))
+        year, month = month_of(self.user, date.today())
+        self.month_var = ctk.StringVar(value=months_list()[month - 1])
+        self.year_var  = ctk.StringVar(value=str(year))
         years = [str(year) for year in get_years_with_data(self.user)]
 
         for col, (label, values, var) in enumerate([
