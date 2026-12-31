@@ -1194,8 +1194,15 @@ class ImportCSVDialog(ctk.CTkToplevel):
             except Exception as e:
                 messagebox.showerror(t("error"), str(e))
                 return
-            if (plan["errors"] or plan["duplicates"] or plan["other_currency"]
-                    or missing_categories(plan["new"])):
+            # The amounts would be saved in the wrong currency: 400 ₪ as 400 €
+            if plan["other_currency"]:
+                messagebox.showerror(t("error"), t("own_file_other_currency", self.user.currency))
+                return
+            if (not plan["currency_known"]
+                    and not messagebox.askyesno(t("import_csv_title"),
+                                                t("own_file_ask_currency", self.user.currency))):
+                return
+            if plan["errors"] or plan["duplicates"] or missing_categories(plan["new"]):
                 self._build_review(plan)
             else:
                 self._save_rows(plan, plan["new"])
@@ -1217,6 +1224,13 @@ class ImportCSVDialog(ctk.CTkToplevel):
             if label == fmt_label:
                 date_format = fmt_str
                 break
+
+        # Our own file with the columns picked by hand: it says what its amounts are in
+        chosen = self.file_currency_var.get()
+        wrong = self.preview["main_currencies"] - {chosen}
+        if wrong and amount_col == COLUMNS.index("amount"):
+            messagebox.showerror(t("error"), t("own_file_wrong_currency", ", ".join(sorted(wrong)), chosen))
+            return
 
         # Another currency: every row is converted with this one rate
         currency, rate = None, None
@@ -1288,18 +1302,12 @@ class ImportCSVDialog(ctk.CTkToplevel):
                 checkbox_width=20, checkbox_height=20, command=lambda: self._update_review_button(plan),
             ).grid(row=4, column=0, columnspan=2, pady=(0, 16), sticky="w")
 
-        # our own export: which categories will be created, and a doubt about the currency
+        # our own export: which categories will be created
         self.new_categories_label = ctk.CTkLabel(
             self.review, text="", font=ctk.CTkFont(size=13), text_color=TEXT_PRIMARY,
             wraplength=550, justify="left",
         )
         self.new_categories_label.grid(row=5, column=0, columnspan=2, pady=(0, 12), sticky="w")
-        if plan.get("other_currency"):
-            ctk.CTkLabel(
-                self.review, text=t("own_file_other_currency", currency_symbol(self.user.currency)),
-                font=ctk.CTkFont(size=13, weight="bold"), text_color="#DC2626",
-                wraplength=550, justify="left",
-            ).grid(row=6, column=0, columnspan=2, pady=(0, 12), sticky="w")
 
         ctk.CTkButton(
             self.review, text=t("back"), width=100, height=44, corner_radius=8,

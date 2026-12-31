@@ -94,9 +94,9 @@ def test_export_shows_what_was_actually_paid(user, tmp_path):
 
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.reader(f))
-    assert rows[0][6:] == ["Original amount", "Currency", "Rate"]
-    assert rows[1][3:] == ["-79.00", "dinner", "", "-20.00", "EUR", "3.95"]
-    assert rows[2][3:] == ["-50.00", "taxi", "", "", "", ""]
+    assert rows[0][6:] == ["Original amount", "Currency", "Rate", "Main currency"]
+    assert rows[1][3:] == ["-79.00", "dinner", "", "-20.00", "EUR", "3.95", "ILS"]
+    assert rows[2][3:] == ["-50.00", "taxi", "", "", "", "", "ILS"]
 
 
 def test_export_with_foreign_rows_imports_back_with_same_totals(user, tmp_path):
