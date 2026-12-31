@@ -133,3 +133,34 @@ def test_edit_works_on_the_app_database_object():
     finally:
         app_db.drop_tables(ALL_MODELS)
         app_db.close()
+
+# ── Third audit: saving without changes after the main currency was converted ──
+
+def _after_switch(user, monkeypatch, cents):
+    """A purchase in the old main currency: its amount was divided by the exact rate,
+    but the rate saved with it has only 8 digits."""
+    from services import currency_service as cs
+    monkeypatch.setattr(cs, "_backup_before_change", lambda: None)
+    tx = add_transaction_in_currency(user, "expense", cents, note="old")
+    cs.change_main_currency(user, "EUR", cs.MODE_CONVERT, "3.9517")
+    return Transaction.get_by_id(tx.id)
+
+
+@pytest.mark.parametrize("cents", [1, 10 ** 9 + 7, 10 ** 12 + 1])
+def test_editing_only_the_note_keeps_the_amount_to_the_cent(user, monkeypatch, cents):
+    tx = _after_switch(user, monkeypatch, cents)
+    before = (tx.amount_cents, tx.currency, tx.original_amount_cents, tx.exchange_rate)
+    update_transaction_in_currency(tx, user, tx.original_amount_cents, tx.currency, tx.exchange_rate, note="new")
+    saved = Transaction.get_by_id(tx.id)
+    assert (saved.amount_cents, saved.currency, saved.original_amount_cents, saved.exchange_rate) == before
+    assert saved.note == "new"
+
+
+def test_a_changed_amount_or_rate_is_still_converted(user, monkeypatch):
+    tx = _after_switch(user, monkeypatch, 10 ** 9 + 7)
+    update_transaction_in_currency(tx, user, 2000, "ILS", tx.exchange_rate)
+    assert Transaction.get_by_id(tx.id).amount_cents == 506          # 20.00 / 3.9517
+    update_transaction_in_currency(tx, user, 2000, "ILS", "0.5")
+    assert Transaction.get_by_id(tx.id).amount_cents == 1000
+    update_transaction_in_currency(tx, user, 2000, "USD", "0.5")
+    assert Transaction.get_by_id(tx.id).currency == "USD"
