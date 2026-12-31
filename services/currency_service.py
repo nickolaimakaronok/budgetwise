@@ -160,6 +160,17 @@ def add_transaction_in_currency(
 
 
 
+def _same_money(tx: Transaction, amount_cents: int, code: str, rate: Decimal) -> bool:
+    """
+    True if the amount, currency and rate are the ones already saved. Converting
+    again could then move the amount by a cent: change_main_currency divides by
+    the exact rate, but the rate saved with the purchase is rounded to 8 digits.
+    """
+    return (tx.is_foreign and tx.currency == code
+            and tx.original_amount_cents == amount_cents
+            and Decimal(tx.exchange_rate) == rate)
+
+
 def update_transaction_in_currency(
     tx: Transaction,
     user: User,
@@ -186,9 +197,12 @@ def update_transaction_in_currency(
             if rate is None:
                 raise ValueError(f"No exchange rate for {code} — enter one for this purchase or in Settings")
         rate = parse_rate(rate)
-        converted = convert_cents(amount_cents, rate)
-        fields = {"currency": code, "original_amount_cents": amount_cents,
-                  "exchange_rate": format_rate(rate)}
+        if _same_money(tx, amount_cents, code, rate):
+            converted = fields = None        # None — update_transaction leaves them alone
+        else:
+            converted = convert_cents(amount_cents, rate)
+            fields = {"currency": code, "original_amount_cents": amount_cents,
+                      "exchange_rate": format_rate(rate)}
 
     # One UPDATE for the amount, the other fields and the currency fields together
     return update_transaction(tx, amount_cents=converted, currency_fields=fields, **kwargs)
