@@ -624,9 +624,14 @@ def _goals(app, rec):
 
 
 def _analytics(app):
+    # an expense without a category is in the breakdown, under its own name
+    from services.transaction_service import add_transaction, delete_transaction
+    unsorted = add_transaction(User.get(), "expense", 2500, note="No category")
     app.nav_buttons["analytics"].invoke()
     pump(app, 300)
     page = app.current_frame
+    assert row_of(page, f"💳  {t('uncategorized')}")
+    delete_transaction(unsorted)
     page._on_month_change(months_list()[(date.today().month - 2) % 12])
     pump(app, 300)
     page._on_month_change(months_list()[date.today().month - 1])

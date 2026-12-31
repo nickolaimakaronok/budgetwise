@@ -8,6 +8,11 @@ from calendar import monthrange
 from models.models import Transaction, Category, User
 from db.database import db
 
+# How expenses without a category look in the breakdown. Lighter than the grey
+# of the "Other" category, so the two can be told apart on the pie chart.
+UNCATEGORIZED_ICON  = "💳"
+UNCATEGORIZED_COLOR = "#94A3B8"
+
 
 def get_balance(user: User) -> dict:
     """
@@ -51,6 +56,8 @@ def get_spending_by_category(
             },
             ...
         ]
+    Expenses without a category are one row with "category": None; the caller
+    names it, because the text depends on the language.
     """
     txs = list(
         Transaction
@@ -63,13 +70,12 @@ def get_spending_by_category(
         )
     )
 
-    totals: dict[int, int] = {}
+    totals: dict[int | None, int] = {}               # None — no category
     total_spent = 0
 
     for tx in txs:
         total_spent += tx.amount_cents
-        if tx.category_id is not None:
-            totals[tx.category_id] = totals.get(tx.category_id, 0) + tx.amount_cents
+        totals[tx.category_id] = totals.get(tx.category_id, 0) + tx.amount_cents
 
     if not totals:
         return []
@@ -81,14 +87,14 @@ def get_spending_by_category(
     result = []
     for cat_id, spent in totals.items():
         cat = categories.get(cat_id)
-        if cat is None:
+        if cat is None and cat_id is not None:
             continue
         result.append({
             "category":    cat,
             "spent_cents": spent,
             "percent":     round(spent / total_spent * 100, 1) if total_spent > 0 else 0.0,
-            "color":       cat.color,
-            "icon":        cat.icon,
+            "color":       cat.color if cat else UNCATEGORIZED_COLOR,
+            "icon":        cat.icon if cat else UNCATEGORIZED_ICON,
         })
 
     result.sort(key=lambda x: x["spent_cents"], reverse=True)
