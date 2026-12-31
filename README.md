@@ -14,7 +14,7 @@ Everything stays on your computer in a local SQLite database.
 
 ## Download
 
-**[⬇️ BudgetWise 2.1 — latest release](https://github.com/nickolaimakaronok/budgetwise/releases/latest)** — no Python needed.
+**[⬇️ BudgetWise 2.2 — latest release](https://github.com/nickolaimakaronok/budgetwise/releases/latest)** — no Python needed.
 
 | Computer | File |
 |---|---|
@@ -35,12 +35,12 @@ The apps are not signed with a paid Apple / Microsoft certificate, so the system
 - **Transactions** — add, edit, delete; filter by type, category, dates and #tags; search by note, category or tag; quick add with ⌘N / Ctrl+N
 - **Multiple currencies** — add a purchase in euros, dollars or any other currency: it is converted at the rate of that day and the list shows both amounts; changing a rate later never changes past purchases; the main currency can be changed later — only the symbol, or converting everything with one rate
 - **Recurring payments** — rent, subscriptions and salary are added every month automatically; missed months are caught up and the day never drifts (31 Jan → 28 Feb → 31 Mar)
-- **Bank CSV import** — choose the columns, date format and how the amount sign is read; the file encoding is detected automatically (UTF-8, UTF-16, Windows-1251 Cyrillic, Windows-1255 Hebrew); a statement in another currency is converted at the rate you enter
+- **Bank CSV import** — choose the columns, date format and how the amount sign is read; the file encoding is detected automatically (UTF-8, UTF-16, Windows-1251 Cyrillic, Windows-1252 Western European, Windows-1255 Hebrew); every row is checked before anything is saved, and rows you already have are skipped; a statement in another currency is converted at the rate you enter
 - **Export** — CSV that opens correctly in Excel and can be imported back (with the original amount, currency and rate), plus a monthly PDF report
 - **Budgets** — monthly limit per category, warning at 80 % and alert at 100 %, copy last month's limits in one click, system notifications when a limit is exceeded
 - **Analytics** — spending by category and by day, income vs. expenses over the year, best and worst month, month-by-month comparison
 - **Goals** — savings goals with contributions, deadlines and how much to save per month
-- **Settings** — main currency (₪ $ € £ ₽ Br), exchange rates, light / dark / system theme, English / Russian / German, custom categories, one-click backup
+- **Settings** — main currency (₪ $ € £ ₽ Br), exchange rates, light / dark / system theme, English / Russian / German, custom categories, the day your month starts on, one-click backup and restore
 
 <table>
   <tr>
@@ -78,13 +78,13 @@ The apps are not signed with a paid Apple / Microsoft certificate, so the system
 - **Money is stored as integer cents.** No floating-point rounding anywhere, including CSV import and export.
 - **Currencies without rounding drift.** A purchase is converted once, when it is saved, with `Decimal` and the rate of that day; the original amount, currency and rate stay on the transaction, like on a bank statement. Changing the main currency converts transactions, budgets, goals and saved rates in one database transaction (all or nothing) after a backup, and purchases made in the new currency get back their exact original amount, so switching back is exact.
 - **Data safety**
-  - Automatic backup on every start using the SQLite backup API (it includes data still in the WAL file); the newest 10 are kept, manual backups are never deleted.
+  - Automatic backup on every start using the SQLite backup API (it includes data still in the WAL file); the newest 10 are kept, plus the last one of each of the newest 10 days, and manual backups are never deleted.
   - Versioned schema migrations (`PRAGMA user_version`) upgrade old databases in place. A regression test covers a real bug where adding a column after `create_tables()` corrupted the database file.
   - On upgrade, user data is moved from `~/Documents` to the OS app-data folder with a one-time migration: copy → integrity check → row-count check → atomic rename. The old file is kept, nothing is deleted.
 - **Recurring transactions as a series.** One template, generated copies and a "last generated month" counter: running it twice creates nothing new, missed months are caught up, and editing or deleting a copy never causes a double charge.
 - **Cross-platform.** Everything OS-specific lives in `utils/platform_utils.py`: the data folder, keyboard shortcuts, opening folders, and notifications (`osascript` on macOS, `plyer` on Windows and Linux).
 - **Performance.** Transactions render in pages of 200 rows, totals are calculated with SQL `SUM … GROUP BY`, and tags load in one query instead of one per row.
-- **Tests and CI.** 320+ pytest tests, including an end-to-end test that clicks through the real windows: onboarding, transactions in two currencies, import and export, budgets, goals, settings and changing the main currency (it needs a real screen, so it runs locally, not in CI). GitHub Actions runs them on macOS, Windows and Linux with Python 3.12, 3.13 and 3.14 on every push. Tests use in-memory or temporary databases and never touch real user data.
+- **Tests and CI.** 620+ pytest tests, including an end-to-end test that clicks through the real windows: onboarding, transactions in two currencies, import and export, budgets, goals, settings and changing the main currency (it needs a real screen, so it runs locally, not in CI). GitHub Actions runs them on macOS, Windows and Linux with Python 3.12, 3.13 and 3.14 on every push. Tests use in-memory or temporary databases and never touch real user data.
 - **Release pipeline.** A version tag builds the app for macOS (Apple Silicon and Intel) and Windows, then runs each packaged app in a self-check mode that opens every page and builds a PDF report; the release is published only if all of them pass. This caught a crash that existed only in the packaged app — a Pillow module PyInstaller hadn't bundled.
 
 ---
@@ -212,13 +212,25 @@ budgetwise/
 ## Roadmap
 
 - [ ] Layout polish for high-DPI Windows screens
-- [ ] Stricter amount validation in forms
-- [ ] Translated notification texts and PDF fonts for Cyrillic and Hebrew
+- [ ] Translated notification texts, import errors and PDF report
+- [ ] Exchange rates from the internet in Settings
 - [ ] Hebrew interface (right-to-left)
 
 ---
 
 ## Changelog
+
+### 2.2.0 — December 2026
+- Restore a backup from Settings; if the database is lost or damaged, the newest good backup is offered on start
+- The month can start on any day from 1 to 28 (payday, for example): dashboard, budgets, analytics and the PDF report follow it
+- Choose the year for analytics, budgets and the PDF report, so older data stays in reach
+- CSV import checks every row before saving, skips transactions you already have, and reads the app's own export completely (categories, tags, currencies)
+- PDF report prints Cyrillic, Hebrew and every currency symbol
+- Data of version 1.x can be taken over from the first screen
+- "No category" can be picked for a transaction, and expenses without a category are shown in analytics; the theme is remembered; charts fit a narrow window
+- Fixes: amounts stay exact when the main currency is changed and when an old transaction is edited; recurring payments keep their day when the first one is deleted; thousands separators in amounts are read correctly; new tags appear in the filter at once
+- Safety: formulas in exported CSV files are made harmless; impossible dates, amounts and rates are refused; the log has no names, notes or amounts; unexpected errors are shown in a window
+- 620+ tests
 
 ### 2.1.0 — November 2026
 - Purchases in other currencies: currency picker, exchange rate with a live preview and a hint when the rate is old, both amounts shown in the list
