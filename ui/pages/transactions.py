@@ -10,6 +10,7 @@ from services.transaction_service import (
     filter_transactions, delete_transaction,
     set_recurring, is_series_active, create_recurring_for_month,
 )
+from services.category_service import get_active_categories
 from services.tag_service import (
     get_all_tags, get_transaction_tags, set_transaction_tags,
     parse_tags_string, format_tags_edit,
@@ -188,14 +189,15 @@ class TransactionsPage(ctk.CTkFrame):
             self.tag_options[f"#{tg.name}"] = tg
 
         self.tag_var = ctk.StringVar(value=t("all_tags"))
-        ctk.CTkOptionMenu(
+        self.tag_menu = ctk.CTkOptionMenu(
             filters,
             values=list(self.tag_options.keys()),
             variable=self.tag_var,
             width=140, height=32, corner_radius=6,
             font=ctk.CTkFont(size=12),
             command=self._on_tag_filter,
-        ).grid(row=1, column=2, padx=(0, 12), pady=(8, 12))
+        )
+        self.tag_menu.grid(row=1, column=2, padx=(0, 12), pady=(8, 12))
 
         ctk.CTkLabel(
             filters, text=t("date_from"),
@@ -502,7 +504,12 @@ class TransactionsPage(ctk.CTkFrame):
         if not filepath:
             return
 
-        generate_monthly_report(self.user, today.year, today.month, filepath)
+        try:
+            generate_monthly_report(self.user, today.year, today.month, filepath)
+        except OSError as e:  # e.g. the file is open in another program, or no write access
+            messagebox.showerror(t("error"), str(e))
+            return
+
         messagebox.showinfo(t("export_complete"), f"Report saved to:\n{filepath}")
 
     def _open_import_dialog(self):
@@ -521,8 +528,8 @@ class TransactionsPage(ctk.CTkFrame):
         self.tag_options = {t("all_tags"): None}
         for tg in user_tags:
             self.tag_options[f"#{tg.name}"] = tg
-        # Note: CTkOptionMenu doesn't support updating values easily,
-        # so we just reload. Full page rebuild would be heavier.
+        # The menu keeps its own copy of the list, so it must be given the new one
+        self.tag_menu.configure(values=list(self.tag_options.keys()))
         self._load_rows()
 
     def _delete(self, tx):
@@ -581,12 +588,15 @@ class AddTransactionDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(self, text=t("category_label"), font=ctk.CTkFont(size=13),
                      text_color=TEXT_SECONDARY).grid(row=3, column=0, padx=28, pady=(16, 4), sticky="w")
-        categories = list(Category.select().where(
-            (Category.user == self.user) | (Category.user.is_null())
-        ).order_by(Category.name))
+        categories = get_active_categories(self.user)
 
-        self.cat_map = {f"{c.icon} {c.name}": c for c in categories}
-        self.cat_var = ctk.StringVar(value=list(self.cat_map.keys())[0])
+        # "No category" comes first, as in the Edit window, but the first real
+        # category is preselected: most new transactions should have one
+        self.cat_map = {t("uncategorized"): None}
+        self.cat_map.update({f"{c.icon} {c.name}": c for c in categories})
+        default_key = next((key for key, cat in self.cat_map.items() if cat is not None),
+                           t("uncategorized"))
+        self.cat_var = ctk.StringVar(value=default_key)
         ctk.CTkOptionMenu(
             self, values=list(self.cat_map.keys()),
             variable=self.cat_var,
@@ -737,9 +747,7 @@ class EditTransactionDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(self, text=t("category_label"), font=ctk.CTkFont(size=13),
                      text_color=TEXT_SECONDARY).grid(row=3, column=0, padx=28, pady=(16, 4), sticky="w")
-        categories = list(Category.select().where(
-            (Category.user == self.user) | (Category.user.is_null())
-        ).order_by(Category.name))
+        categories = get_active_categories(self.user)
         # "No category" comes first and is preselected when the transaction has none
         # (e.g. after a CSV import) — saving must not assign a category nobody picked
         self.cat_map = {t("uncategorized"): None}
@@ -747,10 +755,10 @@ class EditTransactionDialog(ctk.CTkToplevel):
 
         current_cat_key = t("uncategorized")
         if self.tx.category:
-            for key, cat in self.cat_map.items():
-                if cat is not None and cat.id == self.tx.category_id:
-                    current_cat_key = key
-                    break
+            # Its own category stays even if archived. Written last, so a new
+            # category with the same icon and name can't take its place
+            current_cat_key = f"{self.tx.category.icon} {self.tx.category.name}"
+            self.cat_map[current_cat_key] = self.tx.category
 
         self.cat_var = ctk.StringVar(value=current_cat_key)
         ctk.CTkOptionMenu(

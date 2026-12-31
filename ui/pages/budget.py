@@ -10,7 +10,7 @@ from services.budget_service import (
     get_budget_status, set_budget, delete_budget,
     copy_budgets_from_previous_month
 )
-from models.models import Category
+from services.category_service import get_active_categories
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t, months_list
 
@@ -218,10 +218,7 @@ class SetLimitDialog(ctk.CTkToplevel):
         ctk.CTkLabel(self, text=t("category_label"), font=ctk.CTkFont(size=13),
                      text_color=TEXT_SECONDARY).grid(row=0, column=0, padx=28, pady=(28, 4), sticky="w")
 
-        categories = list(Category.select().where(
-            (Category.user == self.user) | (Category.user.is_null()),
-            Category.type == "expense",
-        ).order_by(Category.name))
+        categories = get_active_categories(self.user, type="expense")
 
         self.cat_map = {f"{c.icon} {c.name}": c for c in categories}
         self.cat_var = ctk.StringVar(value=list(self.cat_map.keys())[0])
@@ -260,6 +257,10 @@ class SetLimitDialog(ctk.CTkToplevel):
             return
 
         category = self.cat_map.get(self.cat_var.get())
-        set_budget(self.user, category, limit_cents, self.year, self.month)
+        try:
+            set_budget(self.user, category, limit_cents, self.year, self.month)
+        except ValueError:  # 0 or a negative limit
+            messagebox.showerror(t("error"), t("invalid_limit"))
+            return
         self.on_save()
         self.destroy()

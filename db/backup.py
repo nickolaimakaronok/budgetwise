@@ -5,7 +5,8 @@ Safe database backups.
 
 
 Two kinds of backups live in the same folder:
-  auto_backup_*.db    — made on every app start, only the newest AUTO_KEEP are kept
+  auto_backup_*.db    — made on every app start; kept are the newest AUTO_KEEP, plus
+                        the last one of each of the newest AUTO_KEEP_DAYS days
   budget_backup_*.db  — made by the user from Settings, never deleted automatically
 """
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 AUTO_PREFIX   = "auto_backup_"
 MANUAL_PREFIX = "budget_backup_"
 AUTO_KEEP     = 10
+AUTO_KEEP_DAYS = 10   # days with a launch, not calendar days
 
 
 def default_backup_dir(db_path: str) -> str:
@@ -61,8 +63,12 @@ def create_backup(db_path: str, backup_dir: str | None = None,
 
 
 def rotate_backups(backup_dir: str, prefix: str = AUTO_PREFIX,
-                   keep: int = AUTO_KEEP) -> int:
-    """Deletes all but the newest `keep` backups with the given prefix. Returns how many were removed."""
+                   keep: int = AUTO_KEEP, keep_days: int = AUTO_KEEP_DAYS) -> int:
+    """
+    Deletes old backups with the given prefix. Returns how many were removed.
+    Kept are the newest `keep`, plus the last one of each of the newest `keep_days`
+    days: many launches in one day must not push out every copy of the days before.
+    """
     if not os.path.isdir(backup_dir):
         return 0
 
@@ -72,8 +78,16 @@ def rotate_backups(backup_dir: str, prefix: str = AUTO_PREFIX,
         (f for f in os.listdir(backup_dir) if f.startswith(prefix) and f.endswith(".db")),
         reverse=True,
     )
+    last_of_day = {}
+    for name in files:
+        day = name[len(prefix):][:8]                 # "20261113_100500.db" → "20261113"
+        last_of_day.setdefault(day, name)            # newest first → the day's last copy
+    kept = set(files[:keep]) | set(list(last_of_day.values())[:keep_days])
+
     removed = 0
-    for name in files[keep:]:
+    for name in files:
+        if name in kept:
+            continue
         try:
             os.remove(os.path.join(backup_dir, name))
             removed += 1
@@ -84,7 +98,7 @@ def rotate_backups(backup_dir: str, prefix: str = AUTO_PREFIX,
 
 def create_auto_backup(db_path: str, backup_dir: str | None = None,
                        keep: int = AUTO_KEEP) -> str | None:
-    """Startup backup: creates one and keeps only the newest `keep` auto backups."""
+    """Startup backup: creates one, then removes old ones (see rotate_backups)."""
     path = create_backup(db_path, backup_dir, prefix=AUTO_PREFIX)
     if path:
         rotate_backups(os.path.dirname(path), AUTO_PREFIX, keep)
