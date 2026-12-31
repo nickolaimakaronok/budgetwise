@@ -925,3 +925,45 @@ def _change_main_currency(app, rec):
     pump(app)
     assert User.get().currency == "ILS"
     assert tx("Salary").amount_cents == salary_before // 4          # numbers untouched
+
+def test_old_data_button(monkeypatch, tmp_path):
+    """First screen: "I have data from 1.x" → not found → pick the folder → done."""
+    from services.legacy_import_service import NoLegacyData
+    from ui.pages import onboarding
+
+    tried, questions, infos, errors = [], [], [], []
+
+    def fake_import(folder):
+        tried.append(folder)
+        if folder != "right":
+            raise NoLegacyData(folder)
+    monkeypatch.setattr(onboarding, "import_legacy_data", fake_import)
+    monkeypatch.setattr(onboarding, "legacy_data_dir", lambda: "standard")
+    monkeypatch.setattr(onboarding.OnboardingWindow, "_result", None)            # run() does it
+    monkeypatch.setattr(messagebox, "askyesno", lambda title, text, **kw: questions.append(text) or True)
+    monkeypatch.setattr(messagebox, "showinfo", lambda title, text, **kw: infos.append(text))
+    monkeypatch.setattr(messagebox, "showerror", lambda title, text, **kw: errors.append(text))
+    set_language("en")
+
+    win = onboarding.OnboardingWindow()
+    try:
+        win.update()
+        monkeypatch.setattr(filedialog, "askdirectory", lambda **kw: "")         # cancelled
+        click(win, t("have_old_data"))
+        assert tried == ["standard"] and "standard" in questions[0]
+        assert win.step == 1 and not infos and not errors
+
+        monkeypatch.setattr(filedialog, "askdirectory", lambda **kw: "wrong")
+        click(win, t("have_old_data"))
+        assert tried[1:] == ["standard", "wrong"] and "wrong" in errors[0]
+        assert win.winfo_exists()                                                # can still go on
+
+        monkeypatch.setattr(filedialog, "askdirectory", lambda **kw: "right")
+        click(win, t("have_old_data"))
+        assert infos == [t("old_data_done")]
+        assert onboarding.OnboardingWindow._result is None                       # main.py finds the user
+    finally:
+        try:
+            win.destroy()
+        except tkinter.TclError:
+            pass                                                                 # closed itself, as it should

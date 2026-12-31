@@ -134,10 +134,72 @@ def move_legacy_data(old_dir: str, new_dir: str) -> bool:
     os.replace(part, new_db)               # budget.db appears only complete and checked
     logger.info(f"Database moved: {old_db} → {new_db}")
 
-    # The data is safe in the new place now — problems below must not stop the app
+    _tidy_up(old_dir, new_dir)
+    return True
+
+
+def _tidy_up(old_dir: str, new_dir: str) -> None:
+    """The data is safe in the new place now — problems here must not stop the app."""
     try:
         _move_backups(old_dir, new_dir)
         _retire_old_database(old_dir, new_dir)
     except OSError as e:
         logger.warning(f"Data moved, but tidying up {old_dir} failed: {e}")
-    return True
+
+
+class NoLegacyData(Exception):
+    """There is no 1.x database in the folder, or nobody ever used it."""
+
+
+def _has_user(path: str) -> bool:
+    con = sqlite3.connect(path)
+    try:
+        table = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()
+        return table is not None and con.execute("SELECT 1 FROM users").fetchone() is not None
+    finally:
+        con.close()
+
+
+def _rename_database(src: str, dst: str) -> None:
+    """Renames a closed database together with its WAL files; dst is replaced."""
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(dst + suffix):
+            os.remove(dst + suffix)
+        if os.path.exists(src + suffix):
+            os.replace(src + suffix, dst + suffix)
+
+
+def replace_fresh_database(old_dir: str, new_dir: str, upgrade) -> None:
+    """
+    Puts the 1.x database in the place of a new one that nobody has used yet
+    (the caller checks that, and closes the connection).
+
+    upgrade() migrates the copy. The new database is only set aside until that
+    has worked: if anything fails, it is put back, and the old folder has not
+    been touched.
+    """
+    old_db = os.path.join(old_dir, DB_NAME)
+    new_db = os.path.join(new_dir, DB_NAME)
+    part, fresh = new_db + ".part", new_db + ".fresh"
+    if not os.path.exists(old_db) or os.path.abspath(old_db) == os.path.abspath(new_db):
+        raise NoLegacyData(old_dir)
+
+    try:
+        _copy_and_check(old_db, part)
+        if not _has_user(part):
+            raise NoLegacyData(old_dir)
+        _rename_database(new_db, fresh)
+        try:
+            os.replace(part, new_db)
+            upgrade()
+        except BaseException:
+            _rename_database(fresh, new_db)
+            raise
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(fresh + suffix):
+            os.remove(fresh + suffix)
+    logger.info(f"1.x database taken over: {old_db} → {new_db}")
+    _tidy_up(old_dir, new_dir)
