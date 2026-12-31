@@ -10,6 +10,7 @@ from services.goal_service import (
     get_goals, add_goal, contribute_to_goal,
     archive_goal, get_goal_progress
 )
+from services.transaction_service import MIN_YEAR, MAX_YEAR
 from utils.formatters import format_money_short, set_currency
 from utils.i18n import t
 
@@ -263,6 +264,9 @@ class AddGoalDialog(ctk.CTkToplevel):
                 deadline = parse_date(deadline_text)
             except ValueError:
                 messagebox.showerror(t("error"), t("invalid_deadline"))
+                return
+            if not MIN_YEAR <= deadline.year <= MAX_YEAR:
+                messagebox.showerror(t("error"), t("check_year", MIN_YEAR, MAX_YEAR))
                 return
 
         try:

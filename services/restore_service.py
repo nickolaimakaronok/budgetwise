@@ -10,7 +10,9 @@ Two situations:
 import logging
 import os
 import re
+import shutil
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -18,11 +20,20 @@ from typing import Optional
 
 from db import data_move, database, migrations
 from db.backup import create_backup, default_backup_dir
+from utils.i18n import t
+from utils.platform_utils import make_private
 
 logger = logging.getLogger(__name__)
 
 SAFETY_PREFIX = "before_restore_"
 _STAMP = re.compile(r"(\d{8}_\d{6})(?:_\d+)?\.db$")      # auto_backup_20261113_100500_1.db
+
+
+MAX_WAIT_SECONDS = 10          # for another program that is writing to the database
+
+
+class DatabaseInUse(Exception):
+    """Another program holds the database, so it can't be replaced now."""
 
 
 class NotABackup(Exception):
@@ -44,6 +55,8 @@ def database_state() -> str:
 
 def read_backup(path: str) -> Backup:
     """Checks a backup without changing it. Raises NotABackup if it can't be used."""
+    if os.path.exists(database.DB_PATH) and os.path.exists(path) and os.path.samefile(path, database.DB_PATH):
+        raise NotABackup(t("restore_own_file"))
     try:
         # immutable: a backup is a finished file, SQLite must not put -wal files next to it
         con = sqlite3.connect(Path(path).absolute().as_uri() + "?immutable=1", uri=True)
@@ -96,7 +109,11 @@ def restore_backup(path: str) -> None:
 
     part = db_path + ".part"
     try:
-        data_move.copy_and_check(path, part)
+        # A plain copy, not data_move.copy_and_check: SQLite wants to write next to
+        # the file it opens, and the backup may be on a read-only disk
+        shutil.copyfile(path, part)
+        make_private(part)
+        read_backup(part)
         if usable:
             # Written INTO the open file, not renamed over it: the notification
             # thread has its own connection, and Windows can't replace an open file
@@ -126,9 +143,20 @@ def restore_backup(path: str) -> None:
 
 
 def _overwrite(src_path: str, dst_path: str) -> None:
-    src, dst = sqlite3.connect(src_path), sqlite3.connect(dst_path)
+    """
+    Replaces everything in dst, or nothing. src.backup() would wait forever for a
+    program that holds dst. SQLite calls progress() after every attempt, and an
+    exception raised there stops the copy; SQLite then undoes what it has written.
+    """
+    deadline = time.monotonic() + MAX_WAIT_SECONDS
+
+    def progress(status, _remaining, _total):
+        if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) and time.monotonic() > deadline:
+            raise DatabaseInUse(t("database_busy"))
+
+    src, dst = sqlite3.connect(src_path), sqlite3.connect(dst_path, timeout=0)
     try:
-        src.backup(dst)
+        src.backup(dst, progress=progress)
     finally:
         dst.close()
         src.close()

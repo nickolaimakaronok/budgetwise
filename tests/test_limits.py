@@ -218,3 +218,24 @@ def test_escaping_can_always_be_undone():
     for _ in range(20_000):
         text = "".join(rnd.choice("=+-@';\t\n\r \"ab＝") for _ in range(rnd.randint(0, 9)))
         assert unescape_formula(escape_formula(text)) == text
+
+
+@pytest.mark.parametrize("year", [1, 1969, 2101, 9999])
+def test_goal_deadline_with_an_impossible_year(user, year):
+    with pytest.raises(ValueError):
+        add_goal(user, "Bike", 1000, deadline=date(year, 1, 1))
+    assert add_goal(user, "Bike", 1000, deadline=date(2100, 1, 1)).deadline.year == 2100
+
+
+def test_currency_change_that_makes_amounts_too_big(user, monkeypatch):
+    from services import currency_service as cs
+    from utils.i18n import t
+    monkeypatch.setattr(cs, "_backup_before_change", lambda: None)
+    ts.add_transaction(user, "expense", 5)
+    ts.add_transaction(user, "expense", 10 ** 13)
+    add_transaction_in_currency(user, "expense", 10 ** 12, "EUR", "3.95")
+    with pytest.raises(ValueError) as error:
+        cs.change_main_currency(user, "USD", cs.MODE_CONVERT, "0.000000001")
+    assert str(error.value) == t("converted_too_big")
+    assert (user.currency, User.get().currency) == ("ILS", "ILS")
+    assert [tx.amount_cents for tx in Transaction.select().order_by(Transaction.id)] == [5, 10 ** 13, 395 * 10 ** 10]

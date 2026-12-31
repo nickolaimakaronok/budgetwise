@@ -287,3 +287,56 @@ def test_log_does_not_grow_forever():
     handler = file_handler()
     handler.close()
     assert isinstance(handler, RotatingFileHandler) and handler.maxBytes and handler.backupCount
+
+
+# ── Second audit ──
+
+def test_restore_does_not_wait_forever_for_another_program(path, monkeypatch):
+    import threading
+    _use(3)
+    good = create_backup(path)
+    _use(2)
+    monkeypatch.setattr(rs, "MAX_WAIT_SECONDS", 0.5)
+    other = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")                     # an editor with changes that are not saved
+    safety_net = threading.Timer(15, other.rollback)     # so that the old code fails instead of hanging
+    safety_net.start()
+    try:
+        with pytest.raises(rs.DatabaseInUse):
+            rs.restore_backup(good)
+    finally:
+        safety_net.cancel()
+        other.close()
+    assert Transaction.select().count() == 5
+    assert glob.glob(path + ".part*") == []
+    rs.restore_backup(good)                              # the other program is closed: works
+    assert Transaction.select().count() == 3
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="folder permissions work differently on Windows")
+def test_restore_from_a_read_only_folder(path, tmp_path):
+    import shutil
+    _use(3)
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    copy = str(usb / "backup.db")
+    shutil.copy(create_backup(path), copy)
+    _use(2)
+    os.chmod(copy, 0o400)
+    os.chmod(usb, 0o500)
+    try:
+        rs.restore_backup(copy)
+    finally:
+        os.chmod(usb, 0o700)
+    assert Transaction.select().count() == 3
+    _use(1)                                              # and the database can be written to
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
+def test_the_database_in_use_is_not_a_backup(path):
+    from utils.i18n import t
+    _use(3)
+    with pytest.raises(rs.NotABackup) as error:
+        rs.read_backup(path)
+    assert str(error.value) == t("restore_own_file")
+    assert Transaction.select().count() == 3
