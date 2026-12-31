@@ -101,6 +101,10 @@ _NEW_COLUMNS = [
     ("transactions", "currency", "TEXT"),
     ("transactions", "original_amount_cents", "INTEGER"),
     ("transactions", "exchange_rate", "TEXT"),
+    # after v2.1.0 — the day of a series whose first template was deleted
+    ("transactions", "recurring_day", "INTEGER"),
+    # after v2.1.0 — the theme picked in Settings
+    ("users", "theme", "TEXT DEFAULT 'System'"),
 ]
 # v1.8.0 — tags and transaction_tags are new TABLES,
 # so create_tables(safe=True) handles them — no ALTER needed.

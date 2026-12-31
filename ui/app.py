@@ -14,6 +14,7 @@ from utils.i18n import t
 class App(ctk.CTk):
 
     def __init__(self, user):
+        ctk.set_appearance_mode(user.theme)     # before the window exists, so it doesn't flash
         super().__init__()
         self.user = user
 

@@ -43,9 +43,7 @@ The current language (`utils/i18n.py`) and main currency (`utils/formatters.py`)
 
 ### Recurring transactions
 
-A series is one template (`is_recurring=True`) plus copies (`recurring_parent` → template, `is_recurring=False`). The template's `recurring_last_month` makes generation idempotent, catches up missed months and keeps deleted copies deleted. Copy dates are computed from the template's date, so the day doesn't drift while the template exists. Deleting a template promotes its newest copy; stopping a series is `set_recurring(tx, False)`. `update_transaction` saves only the edited columns so that a stale object can't overwrite the series counter.
-
-**Known bug:** the day can drift after the template is deleted. `delete_transaction` promotes the newest copy but doesn't keep the original day, so later dates are computed from the copy's date. If that copy falls on the last day of its month, `get_safe_date` treats the series as "last day of the month". Example: template 30 Jan, copy 28 Feb, template deleted → 31 Mar, 30 Apr, 31 May instead of 30 Mar, 30 Apr, 30 May. A series on the 28th, 29th or 30th is affected; one on the 31st is not.
+A series is one template (`is_recurring=True`) plus copies (`recurring_parent` → template, `is_recurring=False`). The template's `recurring_last_month` makes generation idempotent, catches up missed months and keeps deleted copies deleted. Copy dates are computed from the template: `recurring_day` (31 = last day of the month) if set, otherwise its date. Deleting a template promotes its newest copy and saves the day in `recurring_day`, because the copy's own date may be shortened (30 Jan → 28 Feb); editing the template's date clears it; stopping a series is `set_recurring(tx, False)`. `update_transaction` saves only the edited columns so that a stale object can't overwrite the series counter.
 
 ### Database migrations (`db/migrations.py`)
 

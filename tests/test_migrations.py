@@ -93,3 +93,22 @@ def test_upgrade_adds_currency_columns_and_rates_table(old_db):
     assert "exchange_rates" in tables
     assert con.execute("SELECT COUNT(*) FROM transactions WHERE currency IS NOT NULL").fetchone()[0] == 0
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_upgrade_adds_the_series_day(old_db):
+    """Old rows keep NULL; deleting the old template then keeps the day of the series."""
+    from services.transaction_service import create_recurring_for_month, delete_transaction
+    migrations.run()
+    assert Transaction.select().where(Transaction.recurring_day.is_null(False)).count() == 0
+
+    delete_transaction(Transaction.get_by_id(1))         # 30 May; the newest copy is 31 July
+    create_recurring_for_month(User.get(), 2026, 8)
+    assert Transaction.select().order_by(Transaction.date.desc()).first().date.isoformat() == "2026-08-30"
+    con = sqlite3.connect(old_db)
+    assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_upgrade_adds_the_theme(old_db):
+    """Nothing changes for an existing user: the app keeps following the system."""
+    migrations.run()
+    assert User.get().theme == "System"
