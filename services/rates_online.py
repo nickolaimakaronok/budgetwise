@@ -18,17 +18,18 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Context, Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 from urllib.parse import urlencode
 
 from models.models import User
-from services.currency_service import get_rates, normalize_currency_code, set_rate
+from services.currency_service import get_rates, normalize_currency_code, parse_rate, set_rate
 from utils.constants import APP_VERSION
 
 API_URL = "https://api.frankfurter.dev/v2/rates"
 SOURCE_NAME = "Frankfurter"
 TIMEOUT_SECONDS = 5
+MAX_ANSWER_BYTES = 1_000_000       # a real one has about 10 000
 RATE_DIGITS = 6        # 1 / 0.2531646 = 3.95000 — six significant digits are plenty
 
 
@@ -68,7 +69,12 @@ def _http_get(url: str) -> bytes:
     """One GET request. Tests replace this function — they never use the network."""
     request = urllib.request.Request(url, headers={"User-Agent": f"BudgetWise/{APP_VERSION}"})
     with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=_ssl_context()) as response:
-        return response.read()
+        if not response.geturl().startswith("https://"):
+            raise OSError("The rates service sent us to an unprotected address")
+        answer = response.read(MAX_ANSWER_BYTES + 1)
+    if len(answer) > MAX_ANSWER_BYTES:
+        raise OSError("The answer of the rates service is too long")
+    return answer
 
 
 # ── Reading the answer ────────────────────────────────────────────────────────
@@ -129,12 +135,17 @@ def fetch_rates(main: str, codes, on_date: Optional[date] = None) -> OnlineRates
     try:
         raw = _http_get(f"{API_URL}?{urlencode(params)}")
         payload = json.loads(raw, parse_float=Decimal)
-    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
-        # offline, timeout, HTTP 4xx/5xx, a cut-off answer, not JSON
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError, RecursionError) as e:
+        # offline, timeout, HTTP 4xx/5xx, a cut-off answer, not JSON, JSON made to crash us
         raise RatesUnavailable(str(e)) from e
 
     per_main, on = _parse(payload)
-    rates = {code: _invert(per_main[code]) for code in sorted(wanted) if code in per_main}
+    rates = {}
+    for code in sorted(wanted & per_main.keys()):
+        try:
+            rates[code] = parse_rate(_invert(per_main[code]))
+        except (ValueError, DecimalException):
+            continue                       # an impossible rate is as good as none
     return OnlineRates(rates=rates, on=on)
 
 

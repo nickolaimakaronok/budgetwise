@@ -35,9 +35,16 @@ def drawable(text: str, fits=None) -> str:
     text = "".join(ch for ch in text if not _is_emoji_part(ch))
     text = " ".join(text.split())
     if fits and not fits(text):
-        while text and not fits(text + "…"):
-            text = text[:-1]
-        text = text.rstrip() + "…"
+        # The longest start that fits, by halving: removing letters one by one
+        # took minutes for a very long note
+        low, high = 0, len(text)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if fits(text[:middle] + "…"):
+                low = middle
+            else:
+                high = middle - 1
+        text = text[:low].rstrip() + "…"
     return get_display(text)      # last: cutting must remove the END of a Hebrew text
 
 

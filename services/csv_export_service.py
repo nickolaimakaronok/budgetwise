@@ -14,6 +14,7 @@ Columns: Date | Type | Category | Amount | Note | Tags | Original amount | Curre
 """
 
 import csv
+import re
 
 from utils.formatters import format_date
 from utils.i18n import TRANSLATIONS, t
@@ -33,6 +34,23 @@ def is_own_header(headers: list[str]) -> bool:
         for texts in TRANSLATIONS.values()
         for columns in (COLUMNS, COLUMNS_2_0)
     )
+
+
+# Excel runs a cell that starts with one of these as a formula, and the note of
+# a transaction may come from a stranger: a bank transfer has a description.
+# An apostrophe in front makes it plain text. A text that has such an apostrophe
+# itself gets one more, so removing one always gives the original back.
+_FORMULA = re.compile(r"'*[=+\-@\t\r\uff1d\uff0b\uff0d\uff20]")
+
+
+def escape_formula(text: str) -> str:
+    """"=1+1" → "'=1+1"."""
+    return "'" + text if _FORMULA.match(text) else text
+
+
+def unescape_formula(text: str) -> str:
+    """The opposite, for the import of our own file."""
+    return text[1:] if text.startswith("'") and _FORMULA.match(text) else text
 
 
 def _signed_text(cents: int, tx_type: str) -> str:
@@ -70,9 +88,9 @@ def export_transactions_csv(txs, filepath: str) -> int:
             writer.writerow([
                 format_date(tx.date),
                 t("type_income") if tx.type == "income" else t("type_expense"),
-                tx.category.name if tx.category else t("uncategorized"),
+                escape_formula(tx.category.name) if tx.category else t("uncategorized"),
                 signed_amount_text(tx),
-                tx.note,
+                escape_formula(tx.note),
                 " ".join(f"#{name}" for name in tag_names),
                 *paid,
             ])

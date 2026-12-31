@@ -10,6 +10,7 @@ positive/negative amount conventions.
 import csv
 import io
 import logging
+import os
 import re
 from collections import Counter
 from datetime import datetime, date
@@ -18,10 +19,10 @@ from typing import Optional
 from models.models import Category, Transaction, User
 from utils.category_translations import CATEGORY_TRANSLATIONS, find_english_name
 from utils.currencies import CURRENCIES
-from utils.formatters import parse_money
+from utils.formatters import MAX_CENTS, parse_money
 from utils.i18n import TRANSLATIONS, t
 from services import tag_service
-from services.csv_export_service import COLUMNS, COLUMNS_2_0, is_own_header
+from services.csv_export_service import COLUMNS, COLUMNS_2_0, is_own_header, unescape_formula
 from services.currency_service import (
     add_transaction_in_currency, convert_cents, format_rate, get_rate, normalize_currency_code,
     parse_rate,
@@ -47,6 +48,11 @@ SIGN_ALL_EXPENSE = "expense"   # every row is an expense, sign ignored
 SIGN_ALL_INCOME  = "income"    # every row is income, sign ignored
 SIGN_MODES       = (SIGN_SIGNED, SIGN_ALL_EXPENSE, SIGN_ALL_INCOME)
 
+
+# More than anybody needs; without limits a file made for that can freeze the app
+MAX_FILE_MB        = 50
+MAX_NEW_CATEGORIES = 200
+MAX_LENGTH         = {"note": 5000, "category": 200, "tag": 100}
 
 # Text encodings a bank CSV can come in → names shown in the import dialog
 ENCODING_LABELS = {
@@ -132,6 +138,8 @@ def load_csv_text(filepath: str) -> dict:
     Both the preview and the import use it, so they always read the file
     the same way.
     """
+    if os.path.getsize(filepath) > MAX_FILE_MB * 1024 * 1024:
+        raise ValueError(t("file_too_big", MAX_FILE_MB))
     with open(filepath, "rb") as f:
         raw = f.read()
     encoding = detect_encoding(raw)
@@ -402,8 +410,12 @@ def prepare_import(
                 if amount_cents == 0:
                     skipped += 1
                     continue
-                if currency is not None and convert_cents(amount_cents, rate) <= 0:
-                    raise ValueError(f"Amount '{amount_text}' is less than 0.01 in {user.currency}")
+                if currency is not None:
+                    converted = convert_cents(amount_cents, rate)
+                    if converted <= 0:
+                        raise ValueError(f"Amount '{amount_text}' is less than 0.01 in {user.currency}")
+                    if converted > MAX_CENTS:
+                        raise ValueError(f"The amount is too big: '{amount_text}'")
 
                 tx_type = resolve_type(detected_type, sign_mode)
 
@@ -411,6 +423,8 @@ def prepare_import(
                 note = ""
                 if note_col is not None and note_col < len(row):
                     note = row[note_col].strip()
+                    if loaded["own"]:            # our export, read with columns picked by hand
+                        note = unescape_formula(note)
 
                 rows.append({
                     "type":         tx_type,
@@ -521,7 +535,11 @@ def _read_own_row(user: User, row: list[str]) -> Optional[dict]:
     tx_date = parse_date_flexible(cell["date"], "%d.%m.%Y")
     check_year(tx_date)
 
-    name = cell["category"]
+    name, note = unescape_formula(cell["category"]), unescape_formula(cell["note"])
+    tags = tag_service.parse_tags_string(cell["tags"])
+    for text, kind in [(name, "category"), (note, "note"), *((tag, "tag") for tag in tags)]:
+        if len(text) > MAX_LENGTH[kind]:
+            raise ValueError(f"The {kind} is longer than {MAX_LENGTH[kind]} characters")
     if _key_of(name, "uncategorized"):
         name = ""
     return {
@@ -530,8 +548,8 @@ def _read_own_row(user: User, row: list[str]) -> Optional[dict]:
         "category":              _find_exact_category(user, name, tx_type) if name else None,
         "category_name":         name,
         "tx_date":               tx_date,
-        "note":                  cell["note"],
-        "tags":                  tag_service.parse_tags_string(cell["tags"]),
+        "note":                  note,
+        "tags":                  tags,
         "currency":              currency,
         "original_amount_cents": original,
         "exchange_rate":         rate,
@@ -564,6 +582,9 @@ def prepare_own_import(user: User, filepath: str) -> dict:
             skipped += 1
         else:
             rows.append(row)
+
+    if len(missing_categories(rows)) > MAX_NEW_CATEGORIES:
+        raise ValueError(t("too_many_categories", MAX_NEW_CATEGORIES))
 
     new, duplicates = _split_duplicates(user, rows, None)
     return {

@@ -31,10 +31,15 @@ def normalize_currency_code(code: str) -> str:
     return code
 
 
+# Real rates are far inside: 1 VND = 0.0000001 BTC, 1 BTC = 150 000 000 KRW
+MIN_RATE, MAX_RATE = Decimal("1e-9"), Decimal("1e9")
+MAX_RATE_DIGITS = 28
+
+
 def parse_rate(value) -> Decimal:
     """
     '3,95' / '3.95' / Decimal('3.95') → Decimal('3.95').
-    Raises ValueError for anything that isn't a positive finite number.
+    Raises ValueError for anything that isn't a positive number of a sensible size.
     """
     if isinstance(value, Decimal):
         rate = value
@@ -46,6 +51,8 @@ def parse_rate(value) -> Decimal:
             raise ValueError(f"Not a number: {value!r}")
     if not rate.is_finite() or rate <= 0:
         raise ValueError(f"Exchange rate must be greater than zero: {value!r}")
+    if not MIN_RATE <= rate <= MAX_RATE or len(rate.as_tuple().digits) > MAX_RATE_DIGITS:
+        raise ValueError("The exchange rate can't be right")
     return rate
 
 

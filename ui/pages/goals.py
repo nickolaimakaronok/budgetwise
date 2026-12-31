@@ -187,7 +187,7 @@ class GoalsPage(ctk.CTkFrame):
         ok = messagebox.askyesno(t("archive_goal"), t("archive_confirm", goal.name))
         if ok:
             archive_goal(goal)
-            logger.info(f"User archived goal: {goal.name}")
+            logger.info(f"User archived goal {goal.id}")
             self._load_goals()
 
 

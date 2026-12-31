@@ -51,6 +51,20 @@ def legacy_data_dir() -> str:
     """Where versions up to 1.8 kept their data."""
     return os.path.join(os.path.expanduser("~"), "Documents", APP_FOLDER)
 
+
+def make_private(path: str) -> None:
+    """
+    Only the owner may open the file or folder (macOS, Linux). On Windows the
+    user's AppData folder is private already.
+    """
+    if is_windows() or not os.path.exists(path):
+        return
+    try:
+        os.chmod(path, 0o700 if os.path.isdir(path) else 0o600)
+    except OSError as e:
+        logger.warning(f"Could not change permissions of {path}: {e}")
+
+
 def shortcut_modifier() -> str:
     """Tk name of the shortcut key: Command (⌘) on macOS, Control elsewhere."""
     return "Command" if is_mac() else "Control"
@@ -99,7 +113,9 @@ def show_notification(title: str, message: str) -> bool:
             )
         else:
             from plyer import notification
-            notification.notify(title=title, message=message,
+            # Windows has room for 64 and 256 characters, the last one is a zero;
+            # a longer text would be an error and nothing would be shown
+            notification.notify(title=title[:63], message=message[:255],
                                 app_name="BudgetWise", timeout=8)
         return True
     except Exception as e:

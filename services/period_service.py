@@ -16,6 +16,8 @@ from utils.formatters import format_date
 def month_range(user: User, year: int, month: int) -> tuple[date, date]:
     """First and last day of the month, both included."""
     next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+    if next_year > date.max.year:                  # there is no January 10000
+        return date(year, month, user.month_start), date.max
     # month_start is at most 28, so the day exists in every month
     return (date(year, month, user.month_start),
             date(next_year, next_month, user.month_start) - timedelta(days=1))
