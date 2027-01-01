@@ -788,7 +788,8 @@ def _past_year(app, rec, user):
     old_tx = add_transaction(user, "expense", 7700, category=cafe, tx_date=date(2024, 12, 15), note="Old")
     old_limit = set_budget(user, cafe, 10000, 2024, 12)
     december = months_list()[11]
-    years = [str(date.today().year), "2024"]
+    # in January "two months ago" is the year before, so the years come from the data
+    years = sorted({str(x.date.year) for x in Transaction.select()} | {str(date.today().year)}, reverse=True)
 
     def year_menu(root):
         [menu] = [m for m in find(root, ctk.CTkOptionMenu) if "2024" in m.cget("values")]
@@ -919,6 +920,9 @@ def _settings(app, rec, user):
     assert len(os.listdir(backups)) == before + 1
     click(page, t("open_backup_folder"))
     assert rec.opened_folders == [backups]
+    # the month starts on the 10th now: before that day it is still the last month, without a limit
+    from services.budget_service import set_budget
+    set_budget(user, tx("Coffee and cake").category, 4000, *month_of(user, date.today()))
     click(page, t("test_notifications"))
     assert len(rec.notifications) == 1 and rec.infos[-1].startswith(t("notifications_sent").format(1))
 
