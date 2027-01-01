@@ -18,7 +18,8 @@ from services.tag_service import (
 )
 from services.csv_export_service import COLUMNS, export_transactions_csv
 from services.currency_service import (
-    add_transaction_in_currency, get_rates, parse_rate, update_transaction_in_currency,
+    add_transaction_in_currency, currencies_to_offer, get_rates, parse_rate, remember_rate,
+    update_transaction_in_currency,
 )
 from ui.components.amount_currency_field import AmountCurrencyField
 from ui.components.export_pdf_dialog import ExportPdfDialog
@@ -685,6 +686,8 @@ class AddTransactionDialog(ctk.CTkToplevel):
             messagebox.showerror(t("error"), t("invalid_amount"))
             return
 
+        remember_rate(self.user, currency, rate_text)
+
         # Save tags
         tag_names = parse_tags_string(self.tags_entry.get())
         if tag_names:
@@ -840,6 +843,9 @@ class EditTransactionDialog(ctk.CTkToplevel):
                 return
 
         category = self.cat_map.get(self.cat_var.get())
+        # before the update changes self.tx
+        same_rate = (currency == self.tx.currency
+                     and (not currency or parse_rate(rate_text) == parse_rate(self.tx.exchange_rate)))
 
         try:
             update_transaction_in_currency(
@@ -852,6 +858,9 @@ class EditTransactionDialog(ctk.CTkToplevel):
         except ValueError:  # 0 or a negative amount
             messagebox.showerror(t("error"), t("invalid_amount"))
             return
+
+        if not same_rate:          # a rate deleted in Settings must not come back by itself
+            remember_rate(self.user, currency, rate_text)
 
         # Update tags
         tag_names = parse_tags_string(self.tags_entry.get())
@@ -1058,7 +1067,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
         ).grid(row=5, column=1, padx=16, pady=(4, 12), sticky="ew")
         self._guess_sign_mode()
 
-        # File currency — e.g. the statement of a euro card (only if there are saved rates)
+        # File currency — e.g. the statement of a euro card
         self._build_currency_row(mapping, row=6)
 
         # everything the user can set by hand; locked while the file is read as our own
@@ -1132,11 +1141,9 @@ class ImportCSVDialog(ctk.CTkToplevel):
             widget.configure(state=state)
 
     def _build_currency_row(self, mapping, row: int):
-        """File currency: [EUR ▾]  1 EUR = [3.95] ₪ — the rate is the saved one, editable."""
+        """File currency: [EUR ▾]  1 EUR = [3.95] ₪ — the saved rate, editable; empty if there is none."""
         self.file_currency_var = ctk.StringVar(value=self.user.currency)
         self.saved_rates = {r.currency: r.rate for r in get_rates(self.user)}
-        if not self.saved_rates:
-            return                                   # nothing to choose — all in the main currency
 
         ctk.CTkLabel(mapping, text=t("file_currency"),
                      font=ctk.CTkFont(size=12), text_color=TEXT_SECONDARY,
@@ -1144,7 +1151,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
         line = ctk.CTkFrame(mapping, fg_color="transparent")
         line.grid(row=row, column=1, padx=16, pady=(0, 12), sticky="w")
         ctk.CTkOptionMenu(
-            line, values=[self.user.currency] + list(self.saved_rates),
+            line, values=currencies_to_offer(self.user),
             variable=self.file_currency_var, width=90,
             font=ctk.CTkFont(size=12), height=32, corner_radius=6,
             command=lambda _code: self._on_file_currency(),
@@ -1171,7 +1178,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
             w.grid()
         self.file_rate_label.configure(text=f"1 {code} =")
         self.file_rate_entry.delete(0, "end")
-        self.file_rate_entry.insert(0, self.saved_rates[code])
+        self.file_rate_entry.insert(0, self.saved_rates.get(code, ""))
 
     def _guess_sign_mode(self):
         """Pre-selects the sign option from the preview rows of the chosen amount column."""
@@ -1188,6 +1195,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
             DATE_FORMATS, missing_categories, prepare_import, prepare_own_import,
         )
 
+        self.typed_rate = (None, None)               # for remember_rate(), after saving
         if self.own_file_var.get():
             try:
                 plan = prepare_own_import(self.user, self.filepath)
@@ -1241,6 +1249,7 @@ class ImportCSVDialog(ctk.CTkToplevel):
             except ValueError:
                 messagebox.showerror(t("error"), t("rate_invalid"))
                 return
+            self.typed_rate = (currency, rate)
 
         try:
             plan = prepare_import(
@@ -1351,6 +1360,9 @@ class ImportCSVDialog(ctk.CTkToplevel):
         except Exception as e:                              # all or nothing: no row was saved
             messagebox.showerror(t("error"), str(e))
             return
+
+        if imported:
+            remember_rate(self.user, *self.typed_rate)
 
         left_out = len(plan["new"]) + len(plan["duplicates"]) - imported
         msg = t("import_result", imported, plan["skipped"] + left_out, len(plan["errors"]))

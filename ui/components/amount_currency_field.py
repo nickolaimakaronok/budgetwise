@@ -6,15 +6,15 @@ The amount field of the Add / Edit transaction windows, with a currency next to 
     1 EUR = [3.95] ₪   ≈ 79.00 ₪        ← only for another currency
     Rate from 03.10.2026 — check it…    ← only if the saved rate is older than a month
 
-The currencies offered: the main one + those with a saved rate (Settings).
-With no saved rates it looks exactly like the plain amount field.
+The currencies offered: the main one, those with a saved rate, then all the
+others. Without a saved rate the field is empty and the user types it here.
 """
 
 from datetime import date
 
 import customtkinter as ctk
 
-from services.currency_service import get_rates, preview_conversion
+from services.currency_service import currencies_to_offer, get_rates, preview_conversion
 from utils.currencies import currency_symbol
 from utils.formatters import format_date, format_money
 from utils.i18n import t
@@ -37,9 +37,6 @@ class AmountCurrencyField(ctk.CTkFrame):
         self.saved = {r.currency: r for r in get_rates(user)}
         self.own_currency, self.own_rate = currency, rate
 
-        codes = [self.main] + list(self.saved)
-        if currency and currency not in codes:
-            codes.append(currency)               # its saved rate was deleted since
         self.grid_columnconfigure(0, weight=1)
 
         self.amount_entry = ctk.CTkEntry(
@@ -52,13 +49,12 @@ class AmountCurrencyField(ctk.CTkFrame):
         self.amount_entry.bind("<KeyRelease>", lambda _e: self._refresh_hint())
 
         self.currency_var = ctk.StringVar(value=currency or self.main)
-        if len(codes) > 1:
-            ctk.CTkOptionMenu(
-                self, values=codes, variable=self.currency_var,
-                width=90, height=52, corner_radius=8,
-                font=ctk.CTkFont(size=14, weight="bold"),
-                command=lambda _code: self._on_currency(),
-            ).grid(row=0, column=1, padx=(8, 0))
+        ctk.CTkOptionMenu(
+            self, values=currencies_to_offer(user, own=currency), variable=self.currency_var,
+            width=90, height=52, corner_radius=8,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            command=lambda _code: self._on_currency(),
+        ).grid(row=0, column=1, padx=(8, 0))
 
         # 1 EUR = [3.95] ₪   ≈ 79.00 ₪  (hidden for the main currency)
         self.rate_row = ctk.CTkFrame(self, fg_color="transparent")
@@ -103,6 +99,9 @@ class AmountCurrencyField(ctk.CTkFrame):
     def _refresh_hint(self):
         """≈ 79.00 ₪ — updated on every key press in the amount or the rate."""
         if self.currency_var.get() == self.main:
+            return
+        if not self.rate_entry.get().strip():
+            self.hint.configure(text=t("rate_needed"))
             return
         cents = preview_conversion(self.amount_entry.get(), self.rate_entry.get())
         self.hint.configure(text=f"≈ {format_money(cents)}" if cents is not None else "")

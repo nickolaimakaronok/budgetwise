@@ -164,3 +164,30 @@ def test_a_changed_amount_or_rate_is_still_converted(user, monkeypatch):
     assert Transaction.get_by_id(tx.id).amount_cents == 1000
     update_transaction_in_currency(tx, user, 2000, "USD", "0.5")
     assert Transaction.get_by_id(tx.id).currency == "USD"
+
+
+# ── All currencies in the window, not only those with a saved rate ──
+
+def test_currencies_to_offer(user):
+    from services.currency_service import currencies_to_offer
+    from utils.currencies import CURRENCY_CODES
+    set_rate(user, "PLN", "0.95")                      # not in the list of the app, but has a rate
+    offered = currencies_to_offer(user)
+    assert offered[:4] == ["ILS", "EUR", "PLN", "USD"]        # the main one, then the saved rates
+    assert set(CURRENCY_CODES) < set(offered) and "BYN" in offered
+    assert len(offered) == len(set(offered))
+    # the Edit window: a currency that is not known any more
+    assert currencies_to_offer(user, "HUF")[-1] == "HUF"
+    assert currencies_to_offer(user, "BYN").count("BYN") == 1
+
+
+def test_typed_rate_is_remembered_only_if_there_was_none(user):
+    from services.currency_service import remember_rate
+    remember_rate(user, "BYN", "1,10")
+    assert get_rate(user, "BYN") == Decimal("1.1")
+    remember_rate(user, "BYN", "2")                    # the rate of one purchase
+    remember_rate(user, "EUR", "9")
+    assert (get_rate(user, "BYN"), get_rate(user, "EUR")) == (Decimal("1.1"), Decimal("3.95"))
+    remember_rate(user, None, None)                    # the main currency: nothing to do
+    remember_rate(user, "ILS", "1")
+    assert get_rate(user, "ILS") is None
