@@ -512,7 +512,7 @@ def _export_and_import(app, rec, user):
     with open(rec.save_path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.reader(f))
     assert len(rows) == count + 1
-    assert rows[0][-3:] == [t("original_amount"), t("currency"), t("exchange_rate")]
+    assert rows[0][-4:] == [t("original_amount"), t("currency"), t("exchange_rate"), t("main_currency")]
     assert rec.infos[-1] == t("saved_to", count, rec.save_path)
 
     # ── PDF report ──
@@ -1036,3 +1036,63 @@ def test_restore_button_and_error_window(rec):
     assert rec.infos[-1] == t("restore_done")
     app.mainloop()                                       # ends: the app closes itself
     assert [x.note for x in Transaction.select()] == ["in the backup"]
+
+
+# ── Our own export and a changed main currency ────────────────────────────────
+
+def test_import_window_checks_the_currency_of_our_own_file(rec, monkeypatch):
+    """400 ₪ from an old export must not become 400 €."""
+    from services.csv_export_service import export_transactions_csv
+    from services.currency_service import MODE_CONVERT, change_main_currency
+    from services.transaction_service import add_transaction
+    from ui.app import App
+    from ui.pages.transactions import ImportCSVDialog
+
+    user = User.create(name="Nick", currency="ILS", language="en")
+    add_transaction(user, "expense", 40000, note="rent")
+    new_file, old_file = rec.tmp / "new.csv", rec.tmp / "old.csv"
+    export_transactions_csv(list(Transaction.select()), str(new_file))
+    old_file.write_text("Date,Type,Category,Amount,Note,Tags,Original amount,Currency,Rate\n"
+                        "05.03.2026,Expense,Uncategorized,-7.00,kiosk,,,,\n", encoding="utf-8")
+    change_main_currency(user, "EUR", MODE_CONVERT, "4")
+    set_currency("EUR")
+
+    app = App(user)
+    app.nav_buttons["transactions"].invoke()
+    pump(app)
+
+    def open_file(path):
+        rec.open_path = str(path)
+        click(app.current_frame, t("import_csv"))
+        d = window(app, ImportCSVDialog)
+        click(d, t("choose_file"))
+        pump(app)
+        return d
+
+    # the file says ILS: refused, with the tick and with the columns picked by hand
+    d = open_file(new_file)
+    click(d, t("import_btn", 1))
+    assert rec.errors == [t("own_file_wrong_currency", "ILS", "EUR")]
+    find(d, ctk.CTkCheckBox)[0].toggle()
+    click(d, t("import_btn", 1))
+    assert len(rec.errors) == 2 and Transaction.select().count() == 1
+
+    # by hand with the right currency: it is found as the one that is here already
+    d.file_currency_var.set("ILS")
+    d._on_file_currency()
+    click(d, t("import_btn", 1))
+    pump(app)
+    assert d.review_button.cget("state") == "disabled" and Transaction.select().count() == 1
+    d.destroy()
+
+    # an older file doesn't say: "No" imports nothing, "Yes" imports
+    questions = []
+    monkeypatch.setattr(messagebox, "askyesno", lambda title, text, **k: bool(questions.append(text)))
+    d = open_file(old_file)
+    click(d, t("import_btn", 1))
+    assert questions == [t("own_file_ask_currency", "EUR")] and Transaction.select().count() == 1
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    click(d, t("import_btn", 1))
+    pump(app)
+    assert tx("kiosk").amount_cents == 700
+    app.destroy()

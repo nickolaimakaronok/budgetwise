@@ -237,3 +237,67 @@ def test_texts_are_translated():
         texts = [TRANSLATIONS[lang][key] for lang in ("en", "ru", "de")]
         assert len(set(texts)) == 3
         assert len({text.count("{}") for text in texts}) == 1
+
+
+# ── The main currency of the file ──
+
+def test_file_from_before_a_change_of_the_main_currency_is_refused(user, tmp_path, monkeypatch):
+    """400 ₪ came back as 400 €, next to the 100 € it had become."""
+    from services import currency_service as cs
+    monkeypatch.setattr(cs, "_backup_before_change", lambda: None)
+    add_transaction(user, "expense", 40000, None, date(2026, 3, 5), "Rent")
+    path = _export(user, tmp_path)
+    cs.change_main_currency(user, "EUR", cs.MODE_CONVERT, "4")
+
+    with pytest.raises(ValueError) as error:
+        prepare_own_import(user, path)
+    assert "ILS" in str(error.value) and "EUR" in str(error.value)
+    assert Transaction.select().count() == 1
+
+
+def test_file_names_its_main_currency(user, other, tmp_path):
+    add_transaction(user, "expense", 100, None, date(2026, 3, 5), "a")
+    path = _export(user, tmp_path)
+    assert read_csv_preview(path)["main_currencies"] == {"ILS"}
+    plan = _import(other, path)
+    assert plan["currency_known"]
+
+
+def test_two_files_with_different_main_currencies_put_together(user, tmp_path):
+    header = HEADER.replace("Rate", "Rate,Main currency")
+    path = _file(tmp_path, "05.03.2026,Expense,,-5.00,a,,,,,ILS\n06.03.2026,Expense,,-6.00,b,,,,,USD\n", header)
+    assert read_csv_preview(path)["main_currencies"] == {"ILS", "USD"}
+    with pytest.raises(ValueError):
+        prepare_own_import(user, path)
+
+
+def test_older_files_do_not_name_the_currency(user, tmp_path):
+    """The window has to ask then."""
+    path = _file(tmp_path, "05.03.2026,Expense,,-5.00,a,,,,\n")
+    assert read_csv_preview(path)["own"] and read_csv_preview(path)["main_currencies"] == set()
+    assert not prepare_own_import(user, path)["currency_known"]
+    header = HEADER.replace("Rate", "Rate,Main currency")
+    partly = _file(tmp_path, "05.03.2026,Expense,,-5.00,a,,,,,ILS\n06.03.2026,Expense,,-6.00,b,,,,,\n", header)
+    assert not prepare_own_import(user, partly)["currency_known"]
+
+
+def test_wrong_currency_code_is_an_error_of_the_row(user, tmp_path):
+    header = HEADER.replace("Rate", "Rate,Main currency")
+    plan = prepare_own_import(user, _file(tmp_path, "05.03.2026,Expense,,-5.00,a,,,,,12\n", header))
+    assert len(plan["errors"]) == 1 and plan["new"] == []
+
+
+def test_purchase_in_the_main_currency_is_never_saved_as_a_foreign_one(user, tmp_path):
+    """The Edit window would turn such an amount into the original one."""
+    plan = prepare_own_import(user, _file(tmp_path, "05.03.2026,Expense,,-20.00,Taxi,,-79.00,ILS,0.2532\n"))
+    with pytest.raises(ValueError):
+        save_import(user, plan["new"])
+    assert Transaction.select().count() == 0
+
+
+def test_new_texts_are_translated():
+    from utils.i18n import TRANSLATIONS
+    for key in ("main_currency", "own_file_wrong_currency", "own_file_ask_currency"):
+        texts = [TRANSLATIONS[lang][key] for lang in ("en", "ru", "de")]
+        assert len(set(texts)) == 3
+        assert len({text.count("{}") for text in texts}) == 1

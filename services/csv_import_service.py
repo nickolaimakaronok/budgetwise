@@ -132,6 +132,19 @@ def detect_encoding(raw: bytes) -> str:
         return "latin-1"
 
 
+MAIN_CURRENCY_COL = COLUMNS.index("main_currency")
+
+
+def _main_currency(cells: list[str]) -> Optional[str]:
+    """The main currency a row of our own export was written in; None before version 2.2.1."""
+    text = cells[MAIN_CURRENCY_COL].strip() if len(cells) > MAIN_CURRENCY_COL else ""
+    return normalize_currency_code(text) if text else None
+
+
+class WrongMainCurrency(ValueError):
+    """The amounts of the file are in another currency than the user's."""
+
+
 def load_csv_text(filepath: str) -> dict:
     """
     Reads the file once and returns its decoded text, encoding and delimiter.
@@ -170,6 +183,7 @@ def read_csv_preview(filepath: str, max_rows: int = 5) -> dict:
             "encoding":   "utf-8-sig",
             "delimiter":  ",",
             "own":        False,      # True: written by this app → prepare_own_import
+            "main_currencies": set(), # own file: {"ILS"} — what its amounts are in, if it says so
         }
     """
     loaded = load_csv_text(filepath)
@@ -181,8 +195,14 @@ def read_csv_preview(filepath: str, max_rows: int = 5) -> dict:
 
     rows = []
     total = 0
+    main_currencies = set()
     for row in reader:
         total += 1
+        if loaded["own"]:
+            try:
+                main_currencies.add(_main_currency(row))
+            except ValueError:
+                pass                             # the import reports this row
         if len(rows) < max_rows:
             rows.append(row)
 
@@ -193,6 +213,7 @@ def read_csv_preview(filepath: str, max_rows: int = 5) -> dict:
         "encoding":   loaded["encoding"],
         "delimiter":  loaded["delimiter"],
         "own":        loaded["own"],
+        "main_currencies": main_currencies - {None},
     }
 
 
@@ -561,21 +582,30 @@ def prepare_own_import(user: User, filepath: str) -> dict:
     """
     prepare_import() for a file written by this app: nothing to choose, and the
     category, tags and currency of every transaction are read too. Saves nothing.
+    Raises WrongMainCurrency if the file says its amounts are in another currency.
 
     Returns the same as prepare_import, plus:
-        "other_currency": True if the file seems to come from another main
-            currency. The file doesn't name it, but a purchase in ₪ is written
-            as a foreign one only if the main currency was not ₪.
+        "currency_known": True if every row names the main currency. Files from
+            before 2.2.1 don't, so the user has to be asked.
+        "other_currency": True if such an older file certainly comes from another
+            main currency: a purchase in ₪ is written as a foreign one only if
+            the main currency was not ₪.
     """
     loaded = load_csv_text(filepath)
     rows, errors = [], []
     skipped = 0
+    currency_known = True
     # newline="": a note may contain line breaks
     reader = csv.reader(io.StringIO(loaded["text"], newline=""), delimiter=loaded["delimiter"])
     next(reader, None)
     for row_num, cells in enumerate(reader, start=2):
         try:
             row = _read_own_row(user, cells)
+            main = _main_currency(cells)
+            if main not in (None, user.currency):
+                raise WrongMainCurrency(t("own_file_wrong_currency", main, user.currency))
+        except WrongMainCurrency:
+            raise                                # not a bad row: the whole file
         except Exception as e:
             errors.append(f"Row {row_num}: {e}")
             continue
@@ -583,6 +613,7 @@ def prepare_own_import(user: User, filepath: str) -> dict:
             skipped += 1
         else:
             rows.append(row)
+            currency_known = currency_known and main is not None
 
     if len(missing_categories(rows)) > MAX_NEW_CATEGORIES:
         raise ValueError(t("too_many_categories", MAX_NEW_CATEGORIES))
@@ -590,6 +621,7 @@ def prepare_own_import(user: User, filepath: str) -> dict:
     new, duplicates = _split_duplicates(user, rows, None)
     return {
         "new": new, "duplicates": duplicates, "skipped": skipped, "errors": errors,
+        "currency_known": currency_known,
         "other_currency": any(row["currency"] == user.currency for row in rows),
     }
 
@@ -601,6 +633,9 @@ def missing_categories(rows: list[dict]) -> list[str]:
 
 
 def _save_own_row(user: User, row: dict) -> None:
+    if row["currency"] == user.currency:
+        # the Edit window would take the original amount for the main one
+        raise ValueError(t("own_file_other_currency", user.currency))
     row = dict(row)
     name, tags = row.pop("category_name"), row.pop("tags")
     if name and row["category"] is None:

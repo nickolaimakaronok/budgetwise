@@ -3,12 +3,15 @@ services/csv_export_service.py
 Writes transactions to a CSV file.
 
 Columns: Date | Type | Category | Amount | Note | Tags | Original amount | Currency | Rate
+         | Main currency
   - Amount is in the main currency and signed: expenses negative, income
     positive, "." as decimal separator — the file can be summed in a
     spreadsheet and imported back with "Minus = expense, plus = income".
-  - The last three are filled only for a purchase in another currency:
+  - The three after Tags are filled only for a purchase in another currency:
     "-20.00" | "EUR" | "3.95" — what was actually paid and the rate used.
     They come after the old six, so files and habits built on those still work.
+  - Main currency ("ILS") is on every row: Amount means nothing without it, and
+    the main currency may be changed before the file is imported back.
   - Saved as UTF-8 with BOM ("utf-8-sig"): Excel on Windows needs the BOM
     to show Cyrillic/Hebrew correctly; our own importer strips it.
 """
@@ -22,8 +25,9 @@ from utils.i18n import TRANSLATIONS, t
 # The header, as keys of utils/i18n.py. The importer recognises our own files by
 # it, so a new column goes to the END; the first six are all that 2.0 wrote.
 COLUMNS = ("date", "type", "category", "amount", "note", "tags",
-           "original_amount", "currency", "exchange_rate")
+           "original_amount", "currency", "exchange_rate", "main_currency")
 COLUMNS_2_0 = COLUMNS[:6]
+COLUMNS_2_2 = COLUMNS[:9]                    # 2.1 and 2.2
 
 
 def is_own_header(headers: list[str]) -> bool:
@@ -32,7 +36,7 @@ def is_own_header(headers: list[str]) -> bool:
     return any(
         headers == [texts[key] for key in columns]
         for texts in TRANSLATIONS.values()
-        for columns in (COLUMNS, COLUMNS_2_0)
+        for columns in (COLUMNS, COLUMNS_2_2, COLUMNS_2_0)
     )
 
 
@@ -80,6 +84,7 @@ def export_transactions_csv(txs, filepath: str) -> int:
     """
     from services.tag_service import get_transaction_tags
 
+    main_currency = txs[0].user.currency if txs else ""      # one user — one query
     with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow([t(key) for key in COLUMNS])
@@ -99,5 +104,6 @@ def export_transactions_csv(txs, filepath: str) -> int:
                 escape_formula(tx.note),
                 escape_formula(" ".join(f"#{name}" for name in tag_names)),
                 *paid,
+                main_currency,
             ])
     return len(txs)
