@@ -788,7 +788,8 @@ def _past_year(app, rec, user):
     old_tx = add_transaction(user, "expense", 7700, category=cafe, tx_date=date(2024, 12, 15), note="Old")
     old_limit = set_budget(user, cafe, 10000, 2024, 12)
     december = months_list()[11]
-    years = [str(date.today().year), "2024"]
+    # in January "two months ago" is the year before, so the years come from the data
+    years = sorted({str(x.date.year) for x in Transaction.select()} | {str(date.today().year)}, reverse=True)
 
     def year_menu(root):
         [menu] = [m for m in find(root, ctk.CTkOptionMenu) if "2024" in m.cget("values")]
@@ -919,6 +920,9 @@ def _settings(app, rec, user):
     assert len(os.listdir(backups)) == before + 1
     click(page, t("open_backup_folder"))
     assert rec.opened_folders == [backups]
+    # the month starts on the 10th now: before that day it is still the last month, without a limit
+    from services.budget_service import set_budget
+    set_budget(user, tx("Coffee and cake").category, 4000, *month_of(user, date.today()))
     click(page, t("test_notifications"))
     assert len(rec.notifications) == 1 and rec.infos[-1].startswith(t("notifications_sent").format(1))
 
@@ -1095,4 +1099,81 @@ def test_import_window_checks_the_currency_of_our_own_file(rec, monkeypatch):
     click(d, t("import_btn", 1))
     pump(app)
     assert tx("kiosk").amount_cents == 700
+    app.destroy()
+
+
+# ── A currency without a saved rate ───────────────────────────────────────────
+
+def test_currency_without_a_saved_rate(rec):
+    """BYN could not be found in the window before its rate was added in Settings."""
+    from services.currency_service import get_rate
+    from ui.app import App
+    from ui.pages.transactions import AddTransactionDialog, EditTransactionDialog, ImportCSVDialog
+
+    user = User.create(name="Nick", currency="ILS", language="en")
+    set_currency("ILS")
+    app = App(user)
+    app.nav_buttons["transactions"].invoke()
+    pump(app)
+
+    def pick(field, code):
+        [menu] = [m for m in find(field, ctk.CTkOptionMenu) if "BYN" in m.cget("values")]
+        assert code in menu.cget("values")
+        field.currency_var.set(code)
+        field._on_currency()
+
+    # Add: no rate yet, so it is asked for, and then remembered
+    click(app.current_frame, t("add_transaction"))
+    d = window(app, AddTransactionDialog)
+    type_in(d.amount_entry, "20")
+    type_in(d.note_entry, "Minsk")
+    pick(d.amount_field, "BYN")
+    assert d.amount_field.rate_entry.get() == "" and d.amount_field.hint.cget("text") == t("rate_needed")
+    expect_error(rec, t("rate_invalid"), lambda: click(d, t("save_transaction")))
+    assert d.winfo_exists() and Transaction.select().count() == 0
+    type_in(d.amount_field.rate_entry, "1,10")
+    d.amount_field._refresh_hint()
+    assert "22.00" in d.amount_field.hint.cget("text")
+    click(d, t("save_transaction"))
+    pump(app)
+    saved = tx("Minsk")
+    assert (saved.amount_cents, saved.currency, saved.exchange_rate) == (2200, "BYN", "1.1")
+    assert str(get_rate(user, "BYN")) == "1.1"
+
+    # the next time the rate is there; another one is only for that purchase
+    click(app.current_frame, t("add_transaction"))
+    d = window(app, AddTransactionDialog)
+    type_in(d.amount_entry, "10")
+    type_in(d.note_entry, "Brest")
+    pick(d.amount_field, "BYN")
+    assert d.amount_field.rate_entry.get() == "1.1"
+    type_in(d.amount_field.rate_entry, "2")
+    click(d, t("save_transaction"))
+    pump(app)
+    assert tx("Brest").amount_cents == 2000 and str(get_rate(user, "BYN")) == "1.1"
+
+    # Edit: a rate deleted in Settings does not come back just because a note is edited
+    ExchangeRate.delete().execute()
+    e = EditTransactionDialog(app.current_frame, user, tx("Brest"), on_save=lambda: None)
+    pump(app)
+    type_in(e.note_entry, "Brest 2")
+    e._save()
+    assert tx("Brest 2").amount_cents == 2000 and get_rate(user, "BYN") is None
+
+    # Import: the same list, and the rate is remembered too
+    statement = rec.tmp / "byn.csv"
+    statement.write_text("Date,Amount,Description\n02.11.2026,-20.00,Museum\n", encoding="utf-8")
+    rec.open_path = str(statement)
+    click(app.current_frame, t("import_csv"))
+    d = window(app, ImportCSVDialog)
+    click(d, t("choose_file"))
+    pump(app)
+    d.file_currency_var.set("BYN")
+    d._on_file_currency()
+    assert d.file_rate_entry.get() == ""
+    expect_error(rec, t("rate_invalid"), lambda: click(d, t("import_btn", 1)))
+    type_in(d.file_rate_entry, "1.2")
+    click(d, t("import_btn", 1))
+    pump(app)
+    assert tx("Museum").amount_cents == 2400 and str(get_rate(user, "BYN")) == "1.2"
     app.destroy()

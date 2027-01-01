@@ -19,6 +19,7 @@ from typing import Optional
 from db.database import db
 from models.models import Budget, ExchangeRate, Goal, Transaction, User
 from services.transaction_service import add_transaction, update_transaction
+from utils.currencies import CURRENCY_CODES
 from utils.formatters import MAX_CENTS
 from utils.i18n import t
 
@@ -106,6 +107,26 @@ def get_rates(user: User) -> list[ExchangeRate]:
     return list(ExchangeRate.select()
                 .where(ExchangeRate.user == user)
                 .order_by(ExchangeRate.currency))
+
+
+def currencies_to_offer(user: User, own: Optional[str] = None) -> list[str]:
+    """
+    Codes for a drop-down list: the main currency, those with a saved rate, then
+    the rest of the supported ones. own: the currency of the purchase being edited.
+    """
+    codes = [user.currency] + [row.currency for row in get_rates(user)] + CURRENCY_CODES
+    if own:
+        codes.append(own)
+    return list(dict.fromkeys(codes))            # without repeats, in the same order
+
+
+def remember_rate(user: User, currency: Optional[str], rate) -> None:
+    """
+    Saves a rate typed for one purchase if there is none for this currency yet,
+    so it is filled in the next time. A saved rate is changed only in Settings.
+    """
+    if currency and currency != user.currency and get_rate(user, currency) is None:
+        set_rate(user, currency, rate)
 
 
 def delete_rate(user: User, currency: str) -> bool:
