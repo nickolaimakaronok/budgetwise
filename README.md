@@ -33,10 +33,10 @@ The apps are not signed with a paid Apple / Microsoft certificate, so the system
 
 - **Dashboard** — monthly balance, income, expenses and savings, latest transactions
 - **Transactions** — add, edit, delete; filter by type, category, dates and #tags; search by note, category or tag; quick add with ⌘N / Ctrl+N
-- **Multiple currencies** — add a purchase in euros, dollars or any other currency: it is converted at the rate of that day and the list shows both amounts; changing a rate later never changes past purchases; the main currency can be changed later — only the symbol, or converting everything with one rate
+- **Multiple currencies** — add a purchase in euros, dollars or any other currency: type the rate once, and it is converted at the rate of that day and the list shows both amounts; changing a rate later never changes past purchases; the main currency can be changed later — only the symbol, or converting everything with one rate
 - **Recurring payments** — rent, subscriptions and salary are added every month automatically; missed months are caught up and the day never drifts (31 Jan → 28 Feb → 31 Mar)
 - **Bank CSV import** — choose the columns, date format and how the amount sign is read; the file encoding is detected automatically (UTF-8, UTF-16, Windows-1251 Cyrillic, Windows-1252 Western European, Windows-1255 Hebrew); every row is checked before anything is saved, and rows you already have are skipped; a statement in another currency is converted at the rate you enter
-- **Export** — CSV that opens correctly in Excel and can be imported back (with the original amount, currency and rate), plus a monthly PDF report
+- **Export** — CSV that opens correctly in Excel and can be imported back (with the original amount, currency and rate; a file in another main currency is refused instead of being read wrongly), plus a monthly PDF report
 - **Budgets** — monthly limit per category, warning at 80 % and alert at 100 %, copy last month's limits in one click, system notifications when a limit is exceeded
 - **Analytics** — spending by category and by day, income vs. expenses over the year, best and worst month, month-by-month comparison
 - **Goals** — savings goals with contributions, deadlines and how much to save per month
@@ -219,6 +219,10 @@ budgetwise/
 ---
 
 ## Changelog
+
+### 2.2.1 — January 2027
+- Fix: a CSV export made before the main currency was changed was imported in the wrong currency (400 ₪ became 400 €). The export now names its main currency, and the import stops if it is a different one; for files of older versions the app asks
+- All supported currencies can be picked when adding, editing or importing transactions. A missing rate is typed right there and remembered
 
 ### 2.2.0 — December 2026
 - Restore a backup from Settings; if the database is lost or damaged, the newest good backup is offered on start
